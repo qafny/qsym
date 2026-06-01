@@ -23,6 +23,7 @@ import graphviz
 import os
 import sys
 from qiskit.circuit.library.arithmetic import FullAdderGate
+from qsym.qafny_ast.Programmer import QXRequires, QXComp, QXNum
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -123,12 +124,26 @@ class QCtoQXProgrammer:
         vectorized_stmts = self.vectorize_gates(self.expList)    
         optimized_stmts = self.roll_loop(vectorized_stmts)
 
+        conds = []
+        try:
+            concrete_size = QXNum(num=qc.num_qubits)
+        except TypeError:
+            concrete_size = QXNum(qc.num_qubits)
+            
+        try:
+            size_comparison = QXComp(op="==", left=QXBind(id="n"), right=concrete_size)
+        except TypeError:
+            size_comparison = QXComp("==", QXBind(id="n"), concrete_size)
+            
+
+        conds.append(QXRequires(spec=size_comparison))
+
         method = QXMethod(
             id="main",
             axiom=False,
             bindings=bindings,
             returns=[],
-            conds=[],
+            conds=conds,
             stmts=optimized_stmts  
         )
         self.methods.append(method)
@@ -321,7 +336,7 @@ class QCtoQXProgrammer:
                     # build: first_val * (ratio ^ k)
                     return QXBin(op='*', left=QXNum(num=first_val), right=ratio_expr)
 
-        # If it doesn't fit a known pattern, return None
+        # if it doesn't fit a known pattern, return None
         return None
     
     def vectorize_gates(self, expList):

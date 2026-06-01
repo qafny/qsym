@@ -7,6 +7,45 @@ from .SubstAExp import SubstAExp
 from qsym.qafny_ast.Programmer import *
 
 
+class SizeExtractor(ProgramVisitor):
+    def __init__(self, target_var: str):
+        self.target_var = target_var
+        self.found_value = None
+
+    def visitRequires(self, ctx: QXRequires):
+        """Visits the Requires clause and passes the expression down the tree."""
+        try:
+            expr = ctx.spec()
+        except AttributeError:
+            try:
+                expr = ctx.bexp()
+            except AttributeError:
+                expr = None
+                
+        if expr:
+            expr.accept(self)
+        return True
+
+    def visitBool(self, ctx: QXComp):
+        """Visits a Comparison node. If it's an exact match for our variable, save the number"""
+        if ctx.op() == "==":
+            left = ctx.left()
+            right = ctx.right()
+            
+            # Match: nQ == 11
+            if type(left).__name__ == "QXBind" and str(left.ID()) == self.target_var:
+                if type(right).__name__ == "QXNum":
+                    self.found_value = right.num()
+                    
+            # Match: 11 == nQ
+            elif type(right).__name__ == "QXBind" and str(right.ID()) == self.target_var:
+                if type(left).__name__ == "QXNum":
+                    self.found_value = left.num()
+                    
+        return True
+
+
+
 def compareQRange(q1: QXQRange, q2: QXQRange):
     return (q1.location() == q2.location()
             and compareAExp(q1.crange().left(), q2.crange().left())
@@ -39,6 +78,64 @@ def compareSubLocus(q1: list[QXQRange], q2: list[(list[QXQRange], QXQTy, int)]):
                 break
     return vs
 
+
+def compareSubLocus(
+    q1: list[QXQRange], 
+    q2: list[tuple[list[QXQRange], QXQTy, int]] 
+):
+    vs = []
+    leftovers = [] #we must track what gets chopped off!
+    
+    for i in q1:
+        req_loc = i
+        while isinstance(req_loc, list):
+            if len(req_loc) == 0: break
+            req_loc = req_loc[0]
+            
+        for loc, qty, num in q2:
+            env_loc = loc
+            while isinstance(env_loc, list):
+                if len(env_loc) == 0: break
+                env_loc = env_loc[0]
+            print(f"\n req_loc: {req_loc}, env_loc: {env_loc}")
+            if req_loc and env_loc and str(req_loc.location()) == str(env_loc.location()):
+                print(f"[DEBUG] Names -> req_name: {req_loc}, env_name: {env_loc}")
+                try:
+                    req_l = req_loc.crange().left().num()
+                    req_r = req_loc.crange().right().num()
+                    env_l = env_loc.crange().left().num()
+                    env_r = env_loc.crange().right().num()
+
+                    print(f"[DEBUG] Bounds -> Req: [{req_l}:{req_r}], Env: [{env_l}:{env_r}]")
+                    
+                    if req_l >= env_l and req_r <= env_r:
+                        try:
+                            exact = QXQRange(location=env_loc.location(), crange=QXCRange(left=QXNum(num=req_l), right=QXNum(num=req_r)))
+                        except TypeError:
+                            exact = QXQRange(id=env_loc.location(), crange=QXCRange(QXNum(req_l), QXNum(req_r)))
+                        
+                        vs.append(([exact], qty, num))
+                        
+                        if req_r < env_r:
+                            try:
+                                r_left = QXQRange(location=env_loc.location(), crange=QXCRange(left=QXNum(num=req_r), right=QXNum(num=env_r)))
+                            except TypeError:
+                                r_left = QXQRange(env_loc.location(), QXCRange(QXNum(req_r), QXNum(env_r)))
+                            leftovers.append(([r_left], qty, num))
+                            
+                        if req_l > env_l:
+                            try:
+                                l_left = QXQRange(location=env_loc.location(), crange=QXCRange(left=QXNum(num=env_l), right=QXNum(num=req_l)))
+                            except TypeError:
+                                l_left = QXQRange(env_loc.location(), QXCRange(QXNum(env_l), QXNum(req_l)))
+                            leftovers.append(([l_left], qty, num))
+                        
+                        break # Found it, break the inner loop and move to next `i`
+                except AttributeError:
+                    pass
+                    
+    # we must return both the exact matches and the leftovers
+    return vs, leftovers
 
 def equalLocusEnv(q1: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
     vs = None
@@ -93,14 +190,14 @@ def compareSingle(qs: list[QXQRange], qv: list[QXQRange]):
     return None
 
 
-def subLocusGen(q: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
+def subLocusGen(q: list[QXQRange], qs: list[tuple[list[QXQRange], QXQTy, int]]):
     rev = []
     floc = []
     type = None
     for i in range(len(qs)):
         elem, qty, num = qs[i]
         if isinstance(qty, TyEn):
-            vs = compareLocus(elem, q)
+            vs = compareLocus(q, elem)
             if vs is None:
                 rev += [(elem, qty, num)]
             elif vs == []:
@@ -113,7 +210,8 @@ def subLocusGen(q: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
                 floc += elem
                 type = compareType(qty, type)
 
-    sl = compareSubLocus(q, qs)
+    sl, sl_leftovers = compareSubLocus(q, qs)
+    print(f"\n sl: {sl}, sl_leftovers: {sl_leftovers}")
     
     if len(sl) > 0:
         floc = []
@@ -122,9 +220,14 @@ def subLocusGen(q: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
             floc.extend(loc)
 
         slrev = []
+        # filter out the original massive array that we just sliced
         for loc, qty, num in qs:
-            if loc not in floc:
+            print(f"loc: {loc}, floc: {floc}")
+            if str(loc[0].location()) != str(floc[0].location()):
                 slrev.append((loc, qty, num))
+                
+        # append the new leftovers back into the environment safely
+        slrev.extend(sl_leftovers)
         
         return (floc, type, slrev, -1)
     
@@ -133,7 +236,7 @@ def subLocusGen(q: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
     
     return None
 
-def subLocus(q: list[QXQRange] , qs: list[(list[QXQRange], QXQTy, int)]):
+def subLocus(q: list[QXQRange] , qs: list[tuple[list[QXQRange], QXQTy, int]]):
     
     qsf = []
     for i in range(len(qs)):
@@ -332,21 +435,52 @@ class TypeChecker(ProgramVisitor):
         for binding in ctx.bindings():
             if isinstance(binding.type(), TyQ):
                 var_name = str(binding.ID())
+                size_exp = binding.type().flag()
                 
-                # grab the symbolic size
-                size_exp = binding.type().flag() 
+                # Check if the size is symbolic (a variable)
+                if type(size_exp).__name__ == "QXBind":
+                    symbolic_var_name = str(size_exp.ID()) 
+                    
+                    extractor = SizeExtractor(symbolic_var_name)
+                    for cond in ctx.conds():
+                        if type(cond).__name__ == "QXRequires":
+                            extractor.visitRequires(cond)
+                            
+                    # 3. If we found a match, apply the non-destructive substitution
+                    if extractor.found_value is not None:
+                        try:
+                            concrete_num = QXNum(num=extractor.found_value)
+                        except TypeError:
+                            concrete_num = QXNum(extractor.found_value)
+                            
+                        # Substitute our dynamic variable with the concrete number
+                        substituter = SubstAExp(symbolic_var_name, concrete_num)
+                        size_exp = substituter.visit(size_exp)
+                # -------------------------------------
                 
-                # create the locus: q[0:n]
-                crange = QXCRange(QXNum(0), size_exp)
-                locus = [QXQRange(var_name, crange)]
+                # Instantiate the local typechecker environment safely
+                try:
+                    zero_num = QXNum(num=0)
+                except TypeError:
+                    zero_num = QXNum(0)
+                    
+                try:
+                    c_range = QXCRange(left=zero_num, right=size_exp)
+                except TypeError:
+                    c_range = QXCRange(zero_num, size_exp)
+                    
+                try:
+                    q_range = QXQRange(location=var_name, crange=c_range)
+                except TypeError:
+                    q_range = QXQRange(id=var_name, crange=c_range)
+
+                locus = [q_range]
+                qty = TyEn(QXNum(num=0) if 'num' in QXNum.__init__.__code__.co_varnames else QXNum(0)) 
                 
-                # initial quantum type is Rank 0
-                qty = TyEn(QXNum(0)) 
-                
-                # add to renv: (locus, type, counter)
                 self.renv.append((locus, qty, self.counter))
                 self.counter += 1
                 
+        # Step through the statements
         for stmt in ctx.stmts():
             if not stmt.accept(self):
                 self.errors.append(f"TypeChecker Error: Statement failed verification in '{func_name}'.")
@@ -393,8 +527,9 @@ class TypeChecker(ProgramVisitor):
         return ctx.ID()
 
     def visitQAssign(self, ctx: QXQAssign):
-        print("\nrenv in tc", self.renv)
+        print("\nrenv in tc", ctx.locus(), self.renv)
         loc, ty, nenv, num = subLocusGen(ctx.locus(), self.renv)
+        print(f"\n loc: {loc}, ty: {ty}, nenv: {nenv}, num: {num}")
         
         if isinstance(ctx.exp(), QXSingle):
             ty = addOneType(ty)

@@ -1139,14 +1139,18 @@ class QXKet(QXTop):
 @qafny.auto.equality
 class QXSKet(QXKet):
 
-    def __init__(self, vector: QXQExp, negative: bool = False , line_number = None):
+    def __init__(self, vector: QXQExp, length: int, negative: bool = False , line_number = None):
          
         self._vector = vector
+        self._length = length
         self._negative = negative
         self._line_number = line_number
 
     def vector(self):
         return self._vector
+    
+    def length(self):
+        return self._length
 
     def negative(self):
         return self._negative

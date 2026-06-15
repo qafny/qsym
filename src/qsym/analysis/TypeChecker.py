@@ -190,50 +190,112 @@ def compareSingle(qs: list[QXQRange], qv: list[QXQRange]):
     return None
 
 
-def subLocusGen(q: list[QXQRange], qs: list[tuple[list[QXQRange], QXQTy, int]]):
+# def subLocusGen(q: list[QXQRange], qs: list[tuple[list[QXQRange], QXQTy, int]]):
+#     rev = []
+#     floc = []
+#     type = None
+#     for i in range(len(qs)):
+#         elem, qty, num = qs[i]
+#         if isinstance(qty, TyEn):
+#             vs = compareLocus(q, elem)
+#             if vs is None:
+#                 rev.append((elem, qty, num))
+#             elif vs == []:
+#                 floc += elem
+#                 found_type = compareType(qty, found_type)
+#                 rev += qs[i+1:]
+#                 return (floc, found_type, rev, num)
+#             else:
+#                 q = vs
+#                 floc += elem
+#                 found_type = compareType(qty, found_type)
+
+#     if len(floc) > 0 and len(q) == 0:
+#         return floc, found_type, rev, -1
+        
+#     return None
+
+def get_bound_val(node):
+    """Recursively unpacks AST nodes into concrete integers or symbolic strings."""
+    try:
+        return node.num()
+    except AttributeError:
+        pass
+    try:
+        return str(node.ID()) # <-- Note the capital ID() based on your previous compareAExp!
+    except AttributeError:
+        pass
+    try:
+        left = get_bound_val(node.left())
+        right = get_bound_val(node.right())
+        op = str(node.op())
+        return f"({left}{op}{right})"
+    except AttributeError:
+        pass
+    return str(node)
+
+def subLocusGen(q: list, qs: list):
+    """
+    Finds a target locus using conservative over-approximation (Type Tainting).
+    If 'q' is a subset of an environment array, it extracts the whole array to be tainted.
+    """
     rev = []
     floc = []
-    type = None
-    for i in range(len(qs)):
-        elem, qty, num = qs[i]
-        if isinstance(qty, TyEn):
-            vs = compareLocus(q, elem)
-            if vs is None:
-                rev += [(elem, qty, num)]
-            elif vs == []:
-                floc += elem
-                type = compareType(qty, type)
-                rev += (qs[i+1:len(qs)])
-                return (floc, type, rev, num)
-            else:
-                q = vs
-                floc += elem
-                type = compareType(qty, type)
-
-    sl, sl_leftovers = compareSubLocus(q, qs)
-    print(f"\n sl: {sl}, sl_leftovers: {sl_leftovers}")
+    found_type = None
     
-    if len(sl) > 0:
-        floc = []
-        for loc, ty, num in sl:
-            type = compareType(ty, type)
-            floc.extend(loc)
+    # --- PHASE 1: Read Requested Gate ---
+    req_loc = q if isinstance(q, list) and len(q) > 0 else q
+    if not req_loc: return None
 
-        slrev = []
-        # filter out the original massive array that we just sliced
-        for loc, qty, num in qs:
-            print(f"loc: {loc}, floc: {floc}")
-            if str(loc[0].location()) != str(floc[0].location()):
-                slrev.append((loc, qty, num))
-                
-        # append the new leftovers back into the environment safely
-        slrev.extend(sl_leftovers)
         
-        return (floc, type, slrev, -1)
+    req_name = req_loc[0].location()
+    req_l = get_bound_val(req_loc[0].crange().left())
+    req_r = get_bound_val(req_loc[0].crange().right())
+
+    # --- PHASE 2: Scan the Environment ---
+    matched_index = -1
     
-    if floc is not None and len(floc) > 0:
-        return floc, type, rev, -1
-    
+    for i in range(len(qs)):
+        elem_list, qty, num = qs[i]
+        env_loc = elem_list if isinstance(elem_list, list) and len(elem_list) > 0 else elem_list
+            
+        if not env_loc: 
+            rev.append((elem_list, qty, num))
+            continue
+            
+        env_name = env_loc[0].location()
+        
+        # If it's the correct register (e.g., 'q' == 'q')
+        if str(req_name) == str(env_name):
+            env_l = get_bound_val(env_loc[0].crange().left())
+            env_r = get_bound_val(env_loc[0].crange().right())
+            
+            is_subset = False
+            
+            # THE TAINTING DECISION: Is it a subset?
+            if isinstance(req_l, int) and isinstance(env_l, int) and isinstance(req_r, int) and isinstance(env_r, int):
+                # Concrete Math
+                if req_l >= env_l and req_r <= env_r:
+                    is_subset = True
+            else:
+                # Symbolic Math ('k'). Dafny proves actual bounds later.
+                is_subset = True 
+                
+            if is_subset:
+                # JACKPOT! Grab the *entire* environment array to taint it.
+                floc += elem_list 
+                found_type = compareType(qty, found_type)
+                matched_index = i
+                break 
+                
+        # Not a match, keep it safely in the environment
+        rev.append((elem_list, qty, num))
+
+    # --- PHASE 3: Return the Whole Array ---
+    if matched_index != -1:
+        rev += qs[matched_index + 1:]
+        return (floc, found_type, rev, num)
+        
     return None
 
 def subLocus(q: list[QXQRange] , qs: list[tuple[list[QXQRange], QXQTy, int]]):
@@ -528,8 +590,12 @@ class TypeChecker(ProgramVisitor):
 
     def visitQAssign(self, ctx: QXQAssign):
         print("\nrenv in tc", ctx.locus(), self.renv)
-        loc, ty, nenv, num = subLocusGen(ctx.locus(), self.renv)
-        print(f"\n loc: {loc}, ty: {ty}, nenv: {nenv}, num: {num}")
+        match_result = subLocusGen(ctx.locus(), self.renv)
+        if match_result is None:
+            print(f"[Type Error] Invalid quantum memory access: {ctx.locus()}")
+            return False
+        
+        loc, ty, nenv, num = match_result
         
         if isinstance(ctx.exp(), QXSingle):
             ty = addOneType(ty)

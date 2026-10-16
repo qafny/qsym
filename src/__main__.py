@@ -13,7 +13,7 @@ from qsym.analysis.TypeChecker import TypeChecker
 import subprocess 
 import re 
 from qsym.sp_calc import compute_sp
-from qsym.ast.Programmer import QXNum
+from qsym.qafny_ast.Programmer import QXNum
 
 #######################################
 # Qafny Options (a.k.a. Defines)
@@ -157,13 +157,33 @@ if __name__ == "__main__":
             kind_env = collector.get_kenv()
     #        print(f"\n kind_env: {kind_env}")
 
-
+            # Check + collect "kinds", we can think of kinds as the classical types ('nat', 'real', etc.) and the qubit type ('Q[n]')
             if success:
-                kind_env = collector.get_kenv()
-    #            print(f"\n kind_env: {kind_env}")
+                # kind_env = collector.get_kenv()
+                # print(f"\n kind_env: {kind_env}")
+                pass
             else:
                 print(f"Verification failed: Variable used without definition or type mismatch. \n {success}")
+                print(f"Details: {collector.errors}")
+                sys.exit(1)
 
+
+            type_collector = TypeCollector(kind_env)
+            success = qafny_ast.accept(type_collector)
+            type_env = type_collector.get_env()
+
+            if not success:
+                print(f'Verification failed: Error collecting types.')
+                print(f'Details: {type_collector.errors}')
+                sys.exit(1)
+
+            type_checker = TypeChecker()
+            success = qafny_ast.accept(type_checker)
+
+            if not success:
+                print(f'Verification failed: Error checking types.')
+                print(f'Details: {type_checker.errors}')
+                sys.exit(1)
             
             # MODE 1: PBT Concolic Execution
             if args.mode == 'pbt':

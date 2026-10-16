@@ -148,10 +148,11 @@ class TypeCollector(ProgramVisitor):
         return True
 
     def visitProgram(self, ctx: QXProgram):
-        for elem in ctx.method():
-            v = elem.accept(self)
-            if not v:
-                return False
+        for elem in ctx.topLevelStmts():
+            if isinstance(elem, QXProgram):
+                v = elem.accept(self)
+                if not v:
+                    return False
 
         return True
     

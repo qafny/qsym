@@ -160,7 +160,7 @@ class SPVisitor:
 
         # Also install binding defaults if bindings are QXBind nodes with initializers (ignored if absent)
         from qsym.analysis.CollectKind import CollectKind
-        from qsym.ast.Programmer import QXBind, TySingle
+        from qsym.qafny_ast.Programmer import QXBind, TySingle
 
         collector = CollectKind()
         method.accept(collector) 
@@ -403,7 +403,7 @@ def _sp_measure(stmt: Any, st: "ExecState") -> "ExecState":
     """
     st = st.clone(copy_pi=False)
 
-    from qsym.ast.Programmer import QXBind, QXComp, QXNum, QXTensor, QXSKet, QXQSpec, TyNor
+    from qsym.qafny_ast.Programmer import QXBind, QXComp, QXNum, QXTensor, QXSKet, QXQSpec, TyNor
     from .sp_components import ensure_component_for
     try:
         from .sp_components import owner_component  # if you have it
@@ -641,7 +641,7 @@ def _sp_for(stmt: Any, st: ExecState, v: SPVisitor) -> List[ExecState]:
     def _subst_range(qr: Any, visitor: SubstAExp) -> Any:
         if _clsname(qr) != "QXQRange": return qr
         try:
-            from qsym.ast.Programmer import QXQRange, QXCRange
+            from qsym.qafny_ast.Programmer import QXQRange, QXCRange
             cr = qr.crange()
             # Apply visitor to left and right bounds
             new_cr = QXCRange(left=visitor.visit(cr.left()), right=visitor.visit(cr.right()))
@@ -654,7 +654,7 @@ def _sp_for(stmt: Any, st: ExecState, v: SPVisitor) -> List[ExecState]:
         if n == "QXSingle": return op
         if n == "QXOracle":
             try:
-                from qsym.ast.Programmer import QXOracle, QXSKet, QXCall
+                from qsym.qafny_ast.Programmer import QXOracle, QXSKet, QXCall
                 phase = op.phase()
                 # Phase is expression or call
                 phase2 = visitor.visit(phase)
@@ -696,7 +696,7 @@ def _sp_for(stmt: Any, st: ExecState, v: SPVisitor) -> List[ExecState]:
                 for s0 in cur:
                     s1 = s0.clone(copy_pi=False)
                     try:
-                        from qsym.ast.Programmer import QXNum
+                        from qsym.qafny_ast.Programmer import QXNum
                         s1.cstore[loop_var] = QXNum(num=k)
                     except Exception:
                         s1.cstore[loop_var] = k
@@ -714,7 +714,7 @@ def _sp_for(stmt: Any, st: ExecState, v: SPVisitor) -> List[ExecState]:
 
     from .sp_components import ensure_component_for
     from .sp_qtys import degrade_qty  
-    from qsym.ast.Programmer import QXBind, QXQSpec
+    from qsym.qafny_ast.Programmer import QXBind, QXQSpec
 
     st2 = st.clone(copy_pi=False)
     st2.enter_scope()

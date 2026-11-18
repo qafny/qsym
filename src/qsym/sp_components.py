@@ -56,7 +56,7 @@ def touches_components(st: ExecState, target_locus: List[Any]) -> Set[int]:
         spec = st.qstore.get(cid)
         if spec is None: continue
 
-        print(f"\n spec: {spec}")    
+        print(f"\n spec: {spec}")
         spec_regs = get_regs(spec.locus())
         # Intersection check
         if not tgt_regs.isdisjoint(spec_regs):

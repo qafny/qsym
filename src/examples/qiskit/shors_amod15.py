@@ -111,6 +111,4 @@ def main():
 
 circuit = main()
 if __name__ == '__main__':
-    main()
-
-    
+    main()   

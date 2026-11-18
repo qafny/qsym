@@ -1,5 +1,5 @@
 
-from qsym.ast.Programmer import QXCall, QXNum, QXBin
+from qsym.qafny_ast.Programmer import QXCall, QXNum, QXBin
 from .SubstAExp import SubstAExp
 
 

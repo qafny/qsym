@@ -1,15 +1,55 @@
-import LocusCollector
-import Programmer
-from ProgramVisitor import ProgramVisitor
-from CollectKind import *
-from SimpAExp import SimpAExp
-from SubstAExp import SubstAExp
+#import LocusCollector
+from qsym.qafny_ast import Programmer
+from qsym.qafny_ast.ProgramVisitor import ProgramVisitor
+from .CollectKind import *
+from .SimpAExp import SimpAExp
+from .SubstAExp import SubstAExp
+from qsym.qafny_ast.Programmer import *
+
+
+class SizeExtractor(ProgramVisitor):
+    def __init__(self, target_var: str):
+        self.target_var = target_var
+        self.found_value = None
+
+    def visitRequires(self, ctx: QXRequires):
+        """Visits the Requires clause and passes the expression down the tree."""
+        try:
+            expr = ctx.spec()
+        except AttributeError:
+            try:
+                expr = ctx.bexp()
+            except AttributeError:
+                expr = None
+                
+        if expr:
+            expr.accept(self)
+        return True
+
+    def visitBool(self, ctx: QXComp):
+        """Visits a Comparison node. If it's an exact match for our variable, save the number"""
+        if ctx.op() == "==":
+            left = ctx.left()
+            right = ctx.right()
+            
+            # Match: nQ == 11
+            if type(left).__name__ == "QXBind" and str(left.ID()) == self.target_var:
+                if type(right).__name__ == "QXNum":
+                    self.found_value = right.num()
+                    
+            # Match: 11 == nQ
+            elif type(right).__name__ == "QXBind" and str(right.ID()) == self.target_var:
+                if type(left).__name__ == "QXNum":
+                    self.found_value = left.num()
+                    
+        return True
+
 
 
 def compareQRange(q1: QXQRange, q2: QXQRange):
-    return (q1.ID() == q2.ID()
-            and compareAExp(q1.crange().left(),q2.crange().left())
-            and compareAExp(q1.crange().right(),q2.crange().right()))
+    return (q1.location() == q2.location()
+            and compareAExp(q1.crange().left(), q2.crange().left())
+            and compareAExp(q1.crange().right(), q2.crange().right()))
 
 def compareRangeLocus(q1: QXQRange, qs: list[QXQRange]):
     vs = []
@@ -38,6 +78,64 @@ def compareSubLocus(q1: list[QXQRange], q2: list[(list[QXQRange], QXQTy, int)]):
                 break
     return vs
 
+
+def compareSubLocus(
+    q1: list[QXQRange], 
+    q2: list[tuple[list[QXQRange], QXQTy, int]] 
+):
+    vs = []
+    leftovers = [] #we must track what gets chopped off!
+    
+    for i in q1:
+        req_loc = i
+        while isinstance(req_loc, list):
+            if len(req_loc) == 0: break
+            req_loc = req_loc[0]
+            
+        for loc, qty, num in q2:
+            env_loc = loc
+            while isinstance(env_loc, list):
+                if len(env_loc) == 0: break
+                env_loc = env_loc[0]
+            print(f"\n req_loc: {req_loc}, env_loc: {env_loc}")
+            if req_loc and env_loc and str(req_loc.location()) == str(env_loc.location()):
+                print(f"[DEBUG] Names -> req_name: {req_loc}, env_name: {env_loc}")
+                try:
+                    req_l = req_loc.crange().left().num()
+                    req_r = req_loc.crange().right().num()
+                    env_l = env_loc.crange().left().num()
+                    env_r = env_loc.crange().right().num()
+
+                    print(f"[DEBUG] Bounds -> Req: [{req_l}:{req_r}], Env: [{env_l}:{env_r}]")
+                    
+                    if req_l >= env_l and req_r <= env_r:
+                        try:
+                            exact = QXQRange(location=env_loc.location(), crange=QXCRange(left=QXNum(num=req_l), right=QXNum(num=req_r)))
+                        except TypeError:
+                            exact = QXQRange(id=env_loc.location(), crange=QXCRange(QXNum(req_l), QXNum(req_r)))
+                        
+                        vs.append(([exact], qty, num))
+                        
+                        if req_r < env_r:
+                            try:
+                                r_left = QXQRange(location=env_loc.location(), crange=QXCRange(left=QXNum(num=req_r), right=QXNum(num=env_r)))
+                            except TypeError:
+                                r_left = QXQRange(env_loc.location(), QXCRange(QXNum(req_r), QXNum(env_r)))
+                            leftovers.append(([r_left], qty, num))
+                            
+                        if req_l > env_l:
+                            try:
+                                l_left = QXQRange(location=env_loc.location(), crange=QXCRange(left=QXNum(num=env_l), right=QXNum(num=req_l)))
+                            except TypeError:
+                                l_left = QXQRange(env_loc.location(), QXCRange(QXNum(env_l), QXNum(req_l)))
+                            leftovers.append(([l_left], qty, num))
+                        
+                        break # Found it, break the inner loop and move to next `i`
+                except AttributeError:
+                    pass
+                    
+    # we must return both the exact matches and the leftovers
+    return vs, leftovers
 
 def equalLocusEnv(q1: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
     vs = None
@@ -92,47 +190,115 @@ def compareSingle(qs: list[QXQRange], qv: list[QXQRange]):
     return None
 
 
-def subLocusGen(q: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
+# def subLocusGen(q: list[QXQRange], qs: list[tuple[list[QXQRange], QXQTy, int]]):
+#     rev = []
+#     floc = []
+#     type = None
+#     for i in range(len(qs)):
+#         elem, qty, num = qs[i]
+#         if isinstance(qty, TyEn):
+#             vs = compareLocus(q, elem)
+#             if vs is None:
+#                 rev.append((elem, qty, num))
+#             elif vs == []:
+#                 floc += elem
+#                 found_type = compareType(qty, found_type)
+#                 rev += qs[i+1:]
+#                 return (floc, found_type, rev, num)
+#             else:
+#                 q = vs
+#                 floc += elem
+#                 found_type = compareType(qty, found_type)
+
+#     if len(floc) > 0 and len(q) == 0:
+#         return floc, found_type, rev, -1
+        
+#     return None
+
+def get_bound_val(node):
+    """Recursively unpacks AST nodes into concrete integers or symbolic strings."""
+    try:
+        return node.num()
+    except AttributeError:
+        pass
+    try:
+        return str(node.ID()) # <-- Note the capital ID() based on your previous compareAExp!
+    except AttributeError:
+        pass
+    try:
+        left = get_bound_val(node.left())
+        right = get_bound_val(node.right())
+        op = str(node.op())
+        return f"({left}{op}{right})"
+    except AttributeError:
+        pass
+    return str(node)
+
+def subLocusGen(q: list, qs: list):
+    """
+    Finds a target locus using conservative over-approximation (Type Tainting).
+    If 'q' is a subset of an environment array, it extracts the whole array to be tainted.
+    """
     rev = []
     floc = []
-    type = None
-    for i in range(len(qs)):
-        elem, qty, num = qs[i]
-        if isinstance(qty, TyEn):
-            vs = compareLocus(elem, q)
-            if vs is None:
-                rev += [(elem, qty, num)]
-            elif vs == []:
-                floc += elem
-                type = compareType(qty, type)
-                rev += (qs[i+1:len(qs)])
-                return (floc, type, rev, num)
-            else:
-                q = vs
-                floc += elem
-                type = compareType(qty, type)
-
-    sl = compareSubLocus(q, qs)
+    found_type = None
     
-    if len(sl) > 0:
-        floc = []
-        for loc, ty, num in sl:
-            type = compareType(ty, type)
-            floc.extend(loc)
+    # --- PHASE 1: Read Requested Gate ---
+    req_loc = q if isinstance(q, list) and len(q) > 0 else q
+    if not req_loc: return None
 
-        slrev = []
-        for loc, qty, num in qs:
-            if loc not in floc:
-                slrev.append((loc, qty, num))
         
-        return (floc, type, slrev, -1)
+    req_name = req_loc[0].location()
+    req_l = get_bound_val(req_loc[0].crange().left())
+    req_r = get_bound_val(req_loc[0].crange().right())
+
+    # --- PHASE 2: Scan the Environment ---
+    matched_index = -1
     
-    if floc is not None and len(floc) > 0:
-        return floc, type, rev, -1
-    
+    for i in range(len(qs)):
+        elem_list, qty, num = qs[i]
+        env_loc = elem_list if isinstance(elem_list, list) and len(elem_list) > 0 else elem_list
+            
+        if not env_loc: 
+            rev.append((elem_list, qty, num))
+            continue
+            
+        env_name = env_loc[0].location()
+        
+        # If it's the correct register (e.g., 'q' == 'q')
+        if str(req_name) == str(env_name):
+            env_l = get_bound_val(env_loc[0].crange().left())
+            env_r = get_bound_val(env_loc[0].crange().right())
+            
+            is_subset = False
+            
+            # THE TAINTING DECISION: Is it a subset?
+            if isinstance(req_l, int) and isinstance(env_l, int) and isinstance(req_r, int) and isinstance(env_r, int):
+                # Concrete Math
+                if req_l >= env_l and req_r <= env_r:
+                    is_subset = True
+            else:
+                # Symbolic Math ('k'). Dafny proves actual bounds later.
+                is_subset = True 
+                
+            if is_subset:
+                # JACKPOT! Grab the *entire* environment array to taint it.
+                floc += elem_list 
+                found_type = compareType(qty, found_type)
+                matched_index = i
+                break 
+                
+        # Not a match, keep it safely in the environment
+        rev.append((elem_list, qty, num))
+
+    # --- PHASE 3: Return the Whole Array ---
+    if matched_index != -1:
+        rev += qs[matched_index + 1:]
+        return (floc, found_type, rev, num)
+        
     return None
 
-def subLocus(q: list[QXQRange] , qs: list[(list[QXQRange], QXQTy, int)]):
+def subLocus(q: list[QXQRange] , qs: list[tuple[list[QXQRange], QXQTy, int]]):
     
     qsf = []
     for i in range(len(qs)):
@@ -323,23 +489,83 @@ class TypeChecker(ProgramVisitor):
 
     def renv(self):
         return self.renv
+    
+    def visitMethod(self, ctx: QXMethod):
+        func_name = str(ctx.ID())
+        self.renv = []
+        
+        for binding in ctx.bindings():
+            if isinstance(binding.type(), TyQ):
+                var_name = str(binding.ID())
+                size_exp = binding.type().flag()
+                
+                # Check if the size is symbolic (a variable)
+                if type(size_exp).__name__ == "QXBind":
+                    symbolic_var_name = str(size_exp.ID()) 
+                    
+                    extractor = SizeExtractor(symbolic_var_name)
+                    for cond in ctx.conds():
+                        if type(cond).__name__ == "QXRequires":
+                            extractor.visitRequires(cond)
+                            
+                    # 3. If we found a match, apply the non-destructive substitution
+                    if extractor.found_value is not None:
+                        try:
+                            concrete_num = QXNum(num=extractor.found_value)
+                        except TypeError:
+                            concrete_num = QXNum(extractor.found_value)
+                            
+                        # Substitute our dynamic variable with the concrete number
+                        substituter = SubstAExp(symbolic_var_name, concrete_num)
+                        size_exp = substituter.visit(size_exp)
+                # -------------------------------------
+                
+                # Instantiate the local typechecker environment safely
+                try:
+                    zero_num = QXNum(num=0)
+                except TypeError:
+                    zero_num = QXNum(0)
+                    
+                try:
+                    c_range = QXCRange(left=zero_num, right=size_exp)
+                except TypeError:
+                    c_range = QXCRange(zero_num, size_exp)
+                    
+                try:
+                    q_range = QXQRange(location=var_name, crange=c_range)
+                except TypeError:
+                    q_range = QXQRange(id=var_name, crange=c_range)
+
+                locus = [q_range]
+                qty = TyEn(QXNum(num=0) if 'num' in QXNum.__init__.__code__.co_varnames else QXNum(0)) 
+                
+                self.renv.append((locus, qty, self.counter))
+                self.counter += 1
+                
+        # Step through the statements
+        for stmt in ctx.stmts():
+            if not stmt.accept(self):
+                self.errors.append(f"TypeChecker Error: Statement failed verification in '{func_name}'.")
+                return False
+                
+        return True
 
     #Need to deal with assertion
     #assertion might modify locus types
-    def visitAssert(self, ctx: Programmer.QXAssert):
+    def visitAssert(self, ctx: QXAssert):
         return ctx.spec().accept(self)
 
     #It is correct here
     #since KindCollections might only collect
     #variables in the beginning, and in the return clause
     #it will not recall variables inside a function.
-    def visitInit(self, ctx: Programmer.QXInit):
+    def visitInit(self, ctx: QXInit):
         y = ctx.binding().ID()
         kv = ctx.binding().type()
         self.kinds.update({y: kv})
         return True
 
-    def visitCast(self, ctx: Programmer.QXCast):
+    def visitCast(self, ctx: QXCast):
         ty = ctx.qty()
         if isinstance(ty, TyAA):
             vs = sameLocus(ctx.locus(), self.renv)
@@ -357,14 +583,19 @@ class TypeChecker(ProgramVisitor):
         self.renv = vs + [(newLoc, ty, num)]
         return True
 
-    def visitBind(self, ctx: Programmer.QXBind):
+    def visitBind(self, ctx: QXBind):
         if ctx.type() is not None:
             ctx.type().accept(self)
         return ctx.ID()
 
-    def visitQAssign(self, ctx: Programmer.QXQAssign):
-        loc, ty, nenv, num = subLocusGen(ctx.locus(), self.renv)
-     #   print("\nrenv in tc", self.renv)
+    def visitQAssign(self, ctx: QXQAssign):
+        print("\nrenv in tc", ctx.locus(), self.renv)
+        match_result = subLocusGen(ctx.locus(), self.renv)
+        if match_result is None:
+            print(f"[Type Error] Invalid quantum memory access: {ctx.locus()}")
+            return False
+        
+        loc, ty, nenv, num = match_result
         
         if isinstance(ctx.exp(), QXSingle):
             ty = addOneType(ty)
@@ -375,7 +606,7 @@ class TypeChecker(ProgramVisitor):
         self.renv += [(loc, ty, num)]
         return True
 
-    def visitMeasure(self, ctx: Programmer.QXMeasure):
+    def visitMeasure(self, ctx: QXMeasure):
         re = subLocus(ctx.locus(), self.renv)
         if re is None:
             return False
@@ -387,7 +618,7 @@ class TypeChecker(ProgramVisitor):
         self.renv = [(ctx.locus(), nty, num)]+nenv
         return True
 
-    def visitCAssign(self, ctx: Programmer.QXCAssign):
+    def visitCAssign(self, ctx: QXCAssign):
         return True
     
     def _extract_locus_from_bexp(self, bexp):
@@ -398,7 +629,7 @@ class TypeChecker(ProgramVisitor):
             return bexp.locus()
         return []
 
-    def visitIf(self, ctx: Programmer.QXIf):
+    def visitIf(self, ctx: QXIf):
         if isinstance(ctx.bexp(), QXBool):
             old_env = self.renv
             for elem in ctx.stmts():
@@ -431,7 +662,7 @@ class TypeChecker(ProgramVisitor):
                 self.renv = [(floc,ty, num)] + nenv
             return True
 
-    def visitFor(self, ctx: Programmer.QXFor):
+    def visitFor(self, ctx: QXFor):
         lbound = ctx.crange().left()
         rbound = ctx.crange().right()
 
@@ -463,7 +694,7 @@ class TypeChecker(ProgramVisitor):
 
         return True
 
-    def visitCall(self, ctx: Programmer.QXCall):
+    def visitCall(self, ctx: QXCall):
         x = ctx.ID()
         kenv = self.kinds.get(x)
         tmpQVars = []
@@ -507,69 +738,69 @@ class TypeChecker(ProgramVisitor):
         self.renv = modEnv
         return True
 
-    def visitCNot(self, ctx: Programmer.QXCNot):
+    def visitCNot(self, ctx: QXCNot):
         return ctx.next().accept(self)
 
-    def visitEn(self, ctx: Programmer.TyEn):
+    def visitEn(self, ctx: TyEn):
         return ctx.flag().accept(self)
 
-    def visitQSpec(self, ctx: Programmer.QXQSpec):
+    def visitQSpec(self, ctx: QXQSpec):
         ctx.qty().accept(self)
         for elem in ctx.locus():
             elem.accept(self)
         return ctx.state().accept(self)
 
-    def visitTensor(self, ctx: Programmer.QXTensor):
+    def visitTensor(self, ctx: QXTensor):
         for elem in ctx.kets():
             elem.accept(self)
 
-    def visitSKet(self, ctx: Programmer.QXSKet):
+    def visitSKet(self, ctx: QXSKet):
         return ctx.vector().accept(self)
 
-    def visitVKet(self, ctx: Programmer.QXVKet):
+    def visitVKet(self, ctx: QXVKet):
         return ctx.vector().accept(self)
 
-    def visitSum(self, ctx: Programmer.QXSum):
+    def visitSum(self, ctx: QXSum):
         for elem in ctx.kets():
             elem.accept(self)
         ctx.amp().accept(self)
         for elem in ctx.sums():
             elem.accept(self)
 
-    def visitLogic(self, ctx: Programmer.QXLogic):
+    def visitLogic(self, ctx: QXLogic):
         ctx.left().accept(self)
         ctx.right().accept(self)
 
-    def visitBool(self, ctx: Programmer.QXComp):
+    def visitBool(self, ctx: QXComp):
         ctx.left().accept(self)
         ctx.right().accept(self)
         return ctx.op()
 
-    def visitCon(self, ctx: Programmer.QXCon):
+    def visitCon(self, ctx: QXCon):
         ctx.range().accept(self)
         return ctx.ID()
 
-    def visitQIndex(self, ctx: Programmer.QXQIndex):
+    def visitQIndex(self, ctx: QXQIndex):
         ctx.index().accept(self)
         return ctx.ID()
 
-    def visitQNot(self, ctx: Programmer.QXQNot):
+    def visitQNot(self, ctx: QXQNot):
         return ctx.next().accept(self)
 
-    def visitQComp(self, ctx: Programmer.QXQComp):
+    def visitQComp(self, ctx: QXQComp):
         ctx.left().accept(self)
         ctx.right().accept(self)
         ctx.index().accept(self)
 
-    def visitAll(self, ctx: Programmer.QXAll):
+    def visitAll(self, ctx: QXAll):
         ctx.bind().accept(self)
         ctx.next().accept(self)
 
-    def visitBin(self, ctx: Programmer.QXBin):
+    def visitBin(self, ctx: QXBin):
         ctx.left().accept(self)
         ctx.right().accept(self)
         return ctx.op()
 
-    def visitUni(self, ctx: Programmer.QXUni):
+    def visitUni(self, ctx: QXUni):
         ctx.next().accept(self)
         return ctx.op()

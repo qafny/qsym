@@ -16,16 +16,20 @@ from qsym.parsers.qafny_parser.ProgramTransformer import ProgramTransformer
 from qsym.parsers.qafny_parser.ExpLexer import ExpLexer
 from qsym.parsers.qafny_parser.ExpParser import ExpParser
 from qsym.qafny_ast.PrettyPrinter import PrettyPrinter
+from qsym.analysis.CollectKind import CollectKind
+from qsym.analysis.TypeCollector import TypeCollector
+from qsym.analysis.TypeChecker import TypeChecker
 import graphviz
 import os
 import sys
 from qiskit.circuit.library.arithmetic import FullAdderGate
+from qsym.qafny_ast.Programmer import QXRequires, QXComp, QXNum
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # current_dir = os.path.dirname(os.path.abspath(__file__))
 # sys.path.append(os.path.join(current_dir, "PQASM"))
 
-from qsym.qafny_ast.Programmer import QXProgram, QXMethod, QXCU, QXSingle, QXNum, QXQAssign, QXQRange, QXCRange, QXAssert, QXBind, QXQTy, QXType, QXCall, QXBin, QXFor
+from qsym.qafny_ast.Programmer import QXProgram, QXMethod, QXCU, QXSingle, QXNum, QXQAssign, QXQRange, QXCRange, QXAssert, QXBind, QXQTy, QXType, QXCall, QXBin, QXFor, TyQ, TySingle
 
 # Ensure graphviz is in the PATH (for dag drawing)
 os.environ["PATH"] += os.pathsep + r"C:\Program Files\Graphviz\bin"
@@ -106,8 +110,12 @@ class QCtoQXProgrammer:
             self.QXQubits[qubit] = QXNum(i)
         self.visitedNodes = set()
         self.expList = []
-
-        bindings = [QXBind(id=qreg.name) for qreg in qc.qregs]
+        
+        bindings = []
+        bindings.append(QXBind(id="n", type=TySingle("nat")))
+        for qreg in qc.qregs:
+            size_flag = QXBind(id="n") 
+            bindings.append(QXBind(id=qreg.name, type=TyQ(flag=size_flag)))
         
         for node in self.dag.topological_op_nodes():
             self.dag_to_qx(node)
@@ -116,12 +124,26 @@ class QCtoQXProgrammer:
         vectorized_stmts = self.vectorize_gates(self.expList)    
         optimized_stmts = self.roll_loop(vectorized_stmts)
 
+        conds = []
+        try:
+            concrete_size = QXNum(num=qc.num_qubits)
+        except TypeError:
+            concrete_size = QXNum(qc.num_qubits)
+            
+        try:
+            size_comparison = QXComp(op="==", left=QXBind(id="n"), right=concrete_size)
+        except TypeError:
+            size_comparison = QXComp("==", QXBind(id="n"), concrete_size)
+            
+
+        conds.append(QXRequires(spec=size_comparison))
+
         method = QXMethod(
             id="main",
             axiom=False,
             bindings=bindings,
             returns=[],
-            conds=[],
+            conds=conds,
             stmts=optimized_stmts  
         )
         self.methods.append(method)
@@ -314,7 +336,7 @@ class QCtoQXProgrammer:
                     # build: first_val * (ratio ^ k)
                     return QXBin(op='*', left=QXNum(num=first_val), right=ratio_expr)
 
-        # If it doesn't fit a known pattern, return None
+        # if it doesn't fit a known pattern, return None
         return None
     
     def vectorize_gates(self, expList):
@@ -623,6 +645,68 @@ def main():
         for method in transpiler.methods:
             rich.print(method)
         rich.print("-" * 30)
+
+        rich.print("\n[bold cyan]--- Running CollectKind Pass ---[/]")
+        kind_collector = CollectKind()
+
+        for method in transpiler.methods:
+            kind_collector.preRegister(method)
+        
+        for method in transpiler.methods:
+            print(f"\n method: {method}")
+            method.accept(kind_collector)
+
+        if kind_collector.errors:
+            rich.print("[bold red]CollectKind encountered AST validation errors:[/]")
+            for err in kind_collector.errors:
+                rich.print(f"  - {err}")
+            
+        kenv = kind_collector.get_kenv()
+        rich.print(f"[white]Variables collected for {len(kenv)} methods.[/]")
+        for method_name, env_tuple in kenv.items():
+            
+            tenv, xenv = env_tuple
+            rich.print(f"  [magenta]{method_name}[/]:")
+            for var_name, var_type in tenv.items():
+                rich.print(f"    {var_name}: {var_type}")
+
+        rich.print("\n[bold cyan]--- Running TypeCollector Pass ---[/]")
+        type_collector = TypeCollector(kenv) 
+        for method in transpiler.methods:
+            method.accept(type_collector)
+
+        rich.print(f"[white]Contracts collected for {len(type_collector.env)} methods.[/]")
+        for method_name in type_collector.env.keys():
+            tenv = type_collector.get_tenv(method_name)
+            preds = type_collector.get_preds(method_name)
+            
+            rich.print(f"  [magenta]{method_name}[/]:")
+            rich.print(f"    Requires/Ensures Loci: {len(tenv)}")
+            rich.print(f"    Implicit Bounds Predicates: {len(preds)}")
+            
+            # Print the dynamic math bounds!
+            for p in preds:
+                rich.print(f"      - {p.left()} {p.op()} {p.right()}")
+        
+        rich.print("\n[bold cyan]--- Running TypeChecker Pass ---[/]")
+        type_checker = TypeChecker(kenv, type_collector.env, {}, 0)
+
+        for method in transpiler.methods:
+            rich.print(f"  [white]Type-checking method: {method.ID()}[/]")
+            is_valid = method.accept(type_checker)
+            
+            if is_valid:
+                rich.print(f"  [bold green]✓ {method.ID()} passed type checking![/]")
+            else:
+                rich.print(f"  [bold red]✗ {method.ID()} failed type checking![/]")
+                
+        # If typechecker accumulates errors in a list like CollectKind did
+        if hasattr(type_checker, 'errors') and type_checker.errors:
+            rich.print("\n[bold red]TypeChecker Errors:[/]")
+            for err in type_checker.errors:
+                rich.print(f"  - {err}")
+
+        rich.print("\n[bold green]Frontend Pipeline execution completed successfully![/]")
 
     except Exception as e:
         rich.print(f"[bold red]Transpilation Failed:[/]")

@@ -1,8 +1,8 @@
-import Programmer
-from ProgramVisitor import ProgramVisitor
-from CollectKind import *
+from qsym.qafny_ast import Programmer
+from qsym.qafny_ast.ProgramVisitor import ProgramVisitor
+from .CollectKind import *
 
-from TypeChecker import *
+from .TypeChecker import *
 
 #from antlr4.tree.Tree import TerminalNodeImpl
 
@@ -132,6 +132,7 @@ class TypeCollector(ProgramVisitor):
         self.tenv = []
         self.mkenv = []
         self.pred = []
+        print(f"\nself.fvar: {self.fvar}")
         self.fkenv = self.kenv.get(self.fvar)
 
         self.tenv += self._create_default_vars(ctx.conds(), QXRequires)
@@ -147,28 +148,78 @@ class TypeCollector(ProgramVisitor):
         return True
 
     def visitProgram(self, ctx: QXProgram):
-        for elem in ctx.method():
-            v = elem.accept(self)
-            if not v:
-                return False
+        for elem in ctx.topLevelStmts():
+            if isinstance(elem, QXProgram):
+                v = elem.accept(self)
+                if not v:
+                    return False
 
         return True
     
+    def _create_default_vars(self, conds: list[QXCond], cond_class):
+        """Unified method to generate default unconstrained variables."""
+        tmp = [var for var, kty in self.fkenv[0].items() if isinstance(kty, TyQ)]
+        vars = tmp.copy()
+
+        for elem in conds:
+            if isinstance(elem, cond_class):
+                if isinstance(elem.spec(), QXQSpec):
+                    for ran in elem.spec().locus():
+                        if ran.ID() in tmp:
+                            tmp.remove(ran.ID())
+                        else:
+                            return []  
+                elif isinstance(elem.spec(), QXBool):
+                    tmvars = findQVars(elem.spec(), vars)
+                    # Safely handle if findQVars returned None
+                    if tmvars and not subStrs(tmvars, tmp):
+                        for tmpelem in tmvars:
+                            if tmpelem in tmp:
+                                tmp.remove(tmpelem)
+
+        result = []
+        for var in tmp:
+            v = self.fkenv[0].get(var).flag()
+            locus = [QXQRange(location=var, crange=QXCRange(QXNum(0), v))]
+            ty = TyEn(QXNum(0))  # default case 0
+            result.append((locus, ty))
+
+        return result
+    
     def _extract_bounds(self, node):
-        """Extracts the base ID and bounds from either a full register or a slice."""
-        if hasattr(node, 'crange'): # It's a slice like q[i, j)
+
+        if type(node).__name__ == "QXNum" or not hasattr(node, 'ID'):
+            return None
+        
+        if hasattr(node, 'crange') and node.crange() is not None: # a slice like q[i, j)
             return node.ID(), node.crange().left(), node.crange().right()
-        else: # It's a whole register like q1
-            ty = self.fkenv.get(node.ID())
-            # Default bounds are 0 to the register's full flag length
-            return node.ID(), QXNum(0), ty.flag()
+        
+        else:
+            tenv, xenv = self.fkenv
+            var_id = str(node.ID())
+            
+            ty = tenv.get(var_id)
+            if ty is None:
+                ty = xenv.get(var_id)
+                return node.ID(), QXNum(0), ty.flag()
+        
+    def _safe_env_get(self, var_id: str):
+        """Helper to safely read from the (tenv, xenv) tuple."""
+        tenv, xenv = self.fkenv
+        ty = tenv.get(var_id)
+        if ty is None:
+            ty = xenv.get(var_id)
+        return ty
     
     def _process_spec(self, spec, target_env):
-        """Unified method to process Hoare logic specifications."""
+        
+        """Unified method to process Hoare logic specifications."""   
+        print(f"\n spec: {spec} \n target_env: {target_env}") 
         if isinstance(spec, QXQSpec):
             for elem in spec.locus():
                 x = str(elem.ID())
-                kty = self.fkenv.get(x)
+                kty = self._safe_env_get(x)
+                
                 if not isinstance(kty, TyQ):
                     self.errors.append(f"TypeCollector Error: '{x}' is not a quantum type.")
                     return False
@@ -189,29 +240,40 @@ class TypeCollector(ProgramVisitor):
             target_env.append((spec.locus(), spec.qty()))
 
         if isinstance(spec, QXComp):
-            left_id, left_start, left_end = self._extract_bounds(spec.left())
-            right_id, right_start, right_end = self._extract_bounds(spec.right())
+            # 1. Safely extract bounds into a single variable first
+            left_bounds = self._extract_bounds(spec.left())
+            right_bounds = self._extract_bounds(spec.right())
+            
+            # 2. THE FIX: If either side returns None, it is a classical constraint (like n == 19).
+            # We only do Hoare logic extraction on quantum arrays!
+            if left_bounds is None or right_bounds is None:
+                return True
+                
+            # 3. Now it is 100% safe to unpack!
+            left_id, left_start, left_end = left_bounds
+            right_id, right_start, right_end = right_bounds
 
-            tyx = self.fkenv.get(left)
-            tyy = self.fkenv.get(right)
+            # Safe tuple lookup
+            tyx = self._safe_env_get(left_id)
+            tyy = self._safe_env_get(right_id)
 
             if isinstance(tyx, TyQ) and isinstance(tyy, TyQ):
-                # Pass the specific environment to findLocus!
                 xT = self.findLocus([QXQRange(left_id, QXCRange(left_start, left_end))], target_env)
                 yT = self.findLocus([QXQRange(right_id, QXCRange(right_start, right_end))], target_env) 
 
                 if xT is None and yT is None:
-                    self.errors.append(f"TypeCollector Error: Neither {left} nor {right} found in environment.")
+                    self.errors.append(f"TypeCollector Error: Neither {left_id} nor {right_id} found in environment.")
                     return False
                 elif xT is None:
-                    target_env.append( ([QXQRange(left, QXCRange(QXNum(0), tyx.flag()))], yT) ) # Tuples fixed
+                    target_env.append( ([QXQRange(left_id, QXCRange(QXNum(0), tyx.flag()))], yT) ) 
                 elif yT is None:
-                    target_env.append( ([QXQRange(left, QXCRange(QXNum(0), tyx.flag()))], xT) ) # Tuples fixed
+                    target_env.append( ([QXQRange(left_id, QXCRange(QXNum(0), tyx.flag()))], xT) ) 
                 else:
                     re = compareType(xT, yT)
                     if re is None:
-                        self.errors.append(f"TypeCollector Error: Type mismatch between {left} and {right}.")
+                        self.errors.append(f"TypeCollector Error: Type mismatch between {left_id} and {right_id}.")
                         return False
+                        
         return True
     
     def visitRequires(self, ctx: QXRequires):

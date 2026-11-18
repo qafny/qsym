@@ -865,7 +865,7 @@ class QXCon(QXTop):
         return visitor.visitCon(self)
 
     def __repr__(self):
-        return f"QXCon(id={repr(str(self._id))}, crange={self._crange}, condtion={self._condition})"
+        return f"QXCon(id={repr(str(self._id))}, crange={self._crange}, condition={self._condition})"
     
     def line_number(self):
         return self._line_number
@@ -1139,14 +1139,18 @@ class QXKet(QXTop):
 @qafny.auto.equality
 class QXSKet(QXKet):
 
-    def __init__(self, vector: QXQExp, negative: bool = False , line_number = None):
+    def __init__(self, vector: QXQExp, length: int, negative: bool = False , line_number = None):
          
         self._vector = vector
+        self._length = length
         self._negative = negative
         self._line_number = line_number
 
     def vector(self):
         return self._vector
+    
+    def length(self):
+        return self._length
 
     def negative(self):
         return self._negative

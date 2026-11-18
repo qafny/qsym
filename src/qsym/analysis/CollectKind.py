@@ -1,9 +1,19 @@
-import Programmer
-from ProgramVisitor import ProgramVisitor
+from qsym.qafny_ast import Programmer
+from qsym.qafny_ast.ProgramVisitor import ProgramVisitor
 from copy import deepcopy
 
-from Programmer import *
+from qsym.qafny_ast.Programmer import *
 
+
+"""
+When collecting 'kinds' (i.e. base types), the scope matters.
+Things that "push" scope:
+ * functions
+ * loops
+ * sums (QXSum)
+ * lambdas/oracle functions
+A more advanced kind collector should track the variables for each scope in a nested manner (i,e func_a@loop0@sum_xyz), but we are only tracking the variables for the top-level function
+"""
 
 def compareAExp(a1: QXAExp, a2: QXAExp):
     if a1 is None and a2 is None:
@@ -56,7 +66,27 @@ class CollectKind(ProgramVisitor):
         self.reenv = []
         self.errors = []
 
-    def visitMethod(self, ctx: Programmer.QXMethod):
+        # List of builtins, we use this array to tell the kind collector that a missing definition for a function name is not an error
+        self.builtins = [ 'choose' ]
+
+    def preRegister(self, ctx: QXMethod):
+        """Pass 1: Register method signatures so declaration order doesn't matter."""
+        func_name = str(ctx.ID())
+        
+        # Scrape parameters
+        temp_tenv = {}
+        for binding in ctx.bindings():
+            temp_tenv[str(binding.ID())] = binding.type()
+            
+        # Scrape returns
+        temp_xenv = {}
+        for ret in ctx.returns():
+            temp_xenv[str(ret.ID())] = ret.type()
+            
+        # Register the signature into the environment globally!
+        self.env[func_name] = (temp_tenv, temp_xenv)
+
+    def visitMethod(self, ctx: QXMethod):
         x = str(ctx.ID())
         self.tenv = dict()
         self.xenv = dict()
@@ -64,9 +94,12 @@ class CollectKind(ProgramVisitor):
         for binding in ctx.bindings():
             y = str(binding.ID())
             tv = binding.type()
+            self.tenv.update({y:tv})
+
+        for binding in ctx.bindings():
+            tv = binding.type()
             if not tv.accept(self):
                 return False
-            self.tenv.update({y:tv})
 
         x_ = True
         for elem in ctx.returns():
@@ -90,127 +123,150 @@ class CollectKind(ProgramVisitor):
 
         return x_
 
-    def visitProgram(self, ctx: Programmer.QXProgram):
-        for elem in ctx.method():
-            v = elem.accept(self)
-            if not v:
-                return False
+    def visitProgram(self, ctx: QXProgram):
+        for elem in ctx.topLevelStmts():
+            if isinstance(elem, QXMethod):
+                v = elem.accept(self)
+                if not v:
+                    # self.errors.append(f"CollectKind Error: Error in method {str(elem.ID())}, line_no: {ctx.line_number()}")
+                    return False
         return True
 
-    def visitBind(self, ctx: Programmer.QXBind):
+    def visitBind(self, ctx: QXBind):
         var_name = str(ctx.ID())
         ty = self.tenv.get(str(ctx.ID()))
 
         if ctx.type() is not None:
-            return compareType(ty,ctx.type())
+            v = compareType(ty, ctx.type())
+            if not v:
+                self.errors.append(f'CollectKind Error: Type-check failed for {var_name} in bind, expected type {ty}, found type {ctx.type()}. line_no: {ctx.line_number()}')
+            return v
         elif ty is not None:
             return True
         else:
             ty1 = self.xenv.get(str(ctx.ID()))
             if ty1 is None:
-                self.errors.append(f"CollectKind Error: Undefined classical variable '{var_name}' used.")
+                print(self.xenv)
+                self.errors.append(f"CollectKind Error: Undefined classical variable '{var_name}' used. line_no: {ctx.line_number()}")
                 return False
-            self.reenv.remove(var_name)
+            # print(f'Attempting to remove {var_name} from {self.reenv}')
+            # self.reenv.remove(var_name)
+            if var_name in self.reenv:
+                del self.reenv[var_name]
 
             if ctx.type() is not None:
-                return compareType(ty1, ctx.type())
+                v = compareType(ty1, ctx.type())
+                if not v:
+                    self.errors.append(f'CollectKind Error: Type-check failed for {var_name} in bind, expected type {ty1}, found type {ctx.type()}. line_no: {ctx.line_number()}')
+                return v
             else:
                 return True
 
-    def visitSingleT(self, ctx:Programmer.TySingle):
+    def visitSingleT(self, ctx:TySingle):
         return True
 
-    def visitFun(self, ctx: Programmer.TyFun):
+    def visitFun(self, ctx: TyFun):
         return True
 
 
-    def visitQ(self, ctx: Programmer.TyQ):
+    def visitQ(self, ctx: TyQ):
         return ctx.flag().accept(self)
 
 
-    def visitBin(self, ctx: Programmer.QXBin):
+    def visitBin(self, ctx: QXBin):
         return ctx.left().accept(self) and ctx.right().accept(self)
 
 
-    def visitUni(self, ctx: Programmer.QXUni):
+    def visitUni(self, ctx: QXUni):
         return ctx.next().accept(self)
 
-    def visitNum(self, ctx: Programmer.QXNum):
+    def visitNum(self, ctx: QXNum):
         return True
 
-    def visitInit(self, ctx: Programmer.QXInit):
+    def visitInit(self, ctx: QXInit):
         y = str(ctx.binding().ID())
         tv = ctx.binding().type()
         if tv.accept(self):
             self.tenv.update({y: tv})
             return True
+
+        # failed to derive an acceptable type, add error
+        self.errors.append(f"CollectKind Error: Could not derive type from {ctx} line_no: {ctx.line_number()}")
         return False
 
-    def visitCast(self, ctx: Programmer.QXCast):
+    def visitCast(self, ctx: QXCast):
         v = ctx.qty().accept(self)
         for elem in ctx.locus():
             v = v and elem.accept(self)
         return v
 
-    def visitQAssign(self, ctx: Programmer.QXQAssign):
+    def visitQAssign(self, ctx: QXQAssign):
         v = True
         for elem in ctx.locus():
             v = v and elem.accept(self)
         v = v and ctx.exp().accept(self)
         return v
     
-    def visitOracle(self, ctx: Programmer.QXOracle):
+    def visitOracle(self, ctx: QXOracle):
         v = True
-        for i in ctx.ids():
-            if str(i) not in self.tenv:
-                self.tenv.update({str(i):QXQTy()})
+        for binding in ctx.bindings(): # Note: do not visitBind here
+            if str(binding.ID()) not in self.tenv:
+                type = binding.type()
+                if type is None:
+                    type = QXQTy()
+                self.tenv.update({str(binding.ID()):type})
+            else:
+                # the binding is already in our type environment, do we need to reconcile the types?
+                pass
         
-        for i in ctx.vectors():
+        for i in ctx.kets(): # was vectors()?
             v = v and i.accept(self)
         return v
     
-    def visitSKet(self, ctx: Programmer.QXSKet):
+    def visitSKet(self, ctx: QXSKet):
         return ctx.vector().accept(self)
 
-    def visitQRange(self, ctx: Programmer.QXQRange):
+    def visitQRange(self, ctx: QXQRange):
         return ctx.crange().accept(self)
     
-    def visitCRange(self, ctx: Programmer.QXCRange):
+    def visitCRange(self, ctx: QXCRange):
         return ctx.left().accept(self) and ctx.right().accept(self)
 
     def isBitType(self, t: QXType):
         if isinstance(t, TySingle):
             return t.type() == "nat" or t.type() == "real" or t.type() == "bool"
 
-    def visitMeasure(self, ctx: Programmer.QXMeasure):
+    def visitMeasure(self, ctx: QXMeasure):
         v = True
         for elem in ctx.locus():
             v = v and elem.accept(self)
         for id in ctx.ids():
-            ty = self.tenv.get(id)
+            ty = self.tenv.get(str(id.ID()))
             if ty is not None:
                 v = v and self.isBitType(ty)
             else:
-                ty1 = self.xenv.get(id)
+                ty1 = self.xenv.get(str(id.ID()))
                 if ty1 is None:
+                    self.errors.append(f'CollectKind Error: When visiting measure(...) {id} has no type in the return bindings. line_no: {ctx.line_number()}')
                     return False
-                self.reenv.remove(id)
+                if str(id.ID()) in self.reenv:
+                    del self.reenv[id]
                 v = v and self.isBitType(ty1)
         return v
 
 
-    def visitCAssign(self, ctx: Programmer.QXCAssign):
+    def visitCAssign(self, ctx: QXCAssign):
         v = ctx.aexp().accept(self)
         v = v and str(ctx.ID())
         return v
 
-    def visitIf(self, ctx: Programmer.QXIf):
+    def visitIf(self, ctx: QXIf):
         v = ctx.bexp().accept(self)
         for elem in ctx.stmts():
             v = v and elem.accept(self)
         return v
 
-    def visitFor(self, ctx: Programmer.QXFor):
+    def visitFor(self, ctx: QXFor):
         v = ctx.crange().accept(self)
 
         old_tenv = self.tenv.copy()
@@ -226,17 +282,34 @@ class CollectKind(ProgramVisitor):
 
         return v
 
-    def visitCall(self, ctx: Programmer.QXCall):
+    def visitSum(self, ctx: QXSum):
+        # create a copy of the previous type environment to maintain the sum's scope
+        old_tenv = self.tenv.copy()
+
+        v = True
+        for elem in ctx.sums():
+            # extract the id from the sum and add it to the type environment
+            self.tenv.update({str(elem.ID()):TySingle("nat")})
+            v = v and elem.accept(self)
+
+        v = v and ctx.amp().accept(self)
+        v = v and ctx.kets().accept(self)
+
+        self.tenv = old_tenv
+        return v
+
+    def visitCall(self, ctx: QXCall):
         func_name = str(ctx.ID())
-        if func_name in self.env.keys():
+        if func_name in self.env.keys() or func_name in self.builtins: # A good question is where to we get a list of builtins from? Right now, we store them in the class, but we really need a more accurate method of tracking them
             v = True
             for elem in ctx.exps():
                 v = v and elem.accept(self)
             return v
-        self.errors.append(f"CollectKind Error: Attempted to call undefined method '{func_name}'.")
+
+        self.errors.append(f"CollectKind Error: Attempted to call undefined method '{func_name}'. line_no: {ctx.line_number()}")
         return False
     
-    def visitAssert(self, ctx: Programmer.QXAssert):
+    def visitAssert(self, ctx: QXAssert):
         if isinstance(ctx.spec(), QXQSpec):
             return True
         return ctx.spec().accept(self)

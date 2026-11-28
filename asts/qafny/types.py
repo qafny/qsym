@@ -78,8 +78,8 @@ class QafnyTypeCollector(QafnyProgramVisitor):
         self.pred = []
         self.fkenv = self.kenv.get(self.fvar)
 
-        self.tenv += self._create_default_vars(ctx.conds(), QXRequires)
-        self.mkenv += self._create_default_vars(ctx.conds(), QXEnsures)
+        self.tenv += self._create_spec_vars(ctx.conds(), QXRequires)
+        self.mkenv += self._create_spec_vars(ctx.conds(), QXEnsures)
 
         for condelem in ctx.conds():
             v = condelem.accept(self)
@@ -91,7 +91,7 @@ class QafnyTypeCollector(QafnyProgramVisitor):
         return True
 
     def visitProgram(self, ctx: QXProgram):
-        for elem in ctx.method():
+        for elem in ctx.topLevelStmts():
             v = elem.accept(self)
             if not v:
                 return False

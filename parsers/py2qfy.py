@@ -6,7 +6,7 @@ from parsers.qafny.ExpParser import ExpParser
 from commons.ProgramTransformer import ProgramTransformer
 from asts.qafny.Programmer import *
 from qsym.sp_utils import _mk_crange
-from qsym.analysis.CollectKind import CollectKind
+from asts.qafny.CollectKind import CollectKind
 from qsym.analysis.TypeCollector import TypeCollector
 
 # Helper to create a Qafny Quantum Range: q[0, n)

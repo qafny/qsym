@@ -1,9 +1,5 @@
-from Programmer import *
-from ProgramVisitor import ProgramVisitor
 from StateManager import StateManager
 from QOperator import QOperator
-from ExprTransformer import ExprTransformer
-from typing import List, Optional
 from TypeChecker import *
 from StateChecker import *
 
@@ -226,7 +222,7 @@ class SymbolicExecutor(ProgramVisitor):
                 var = rng.ID()
                 for env_var, (env_loci, env_ty, env_state) in quantum_env.items():
                     # Use your compareLocus from TypeChecker/ProgramTransfer for robust matching
-                    from ProgramTransfer import compareLocus
+                    from commons.ProgramTransfer import compareLocus
                     if compareLocus([rng], env_loci) == []:
                         # Store the assertion's own locus/type/state
                         assertion['quantum'][env_var] = ([rng], spec.qty(), spec.state())

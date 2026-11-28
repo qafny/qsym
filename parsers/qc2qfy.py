@@ -12,7 +12,7 @@ from commons.ProgramTransformer import ProgramTransformer
 from parsers.qafny.ExpLexer import ExpLexer
 from parsers.qafny.ExpParser import ExpParser
 from asts.qafny.PrettyPrinter import PrettyPrinter
-from qsym.analysis.CollectKind import CollectKind
+from asts.qafny.CollectKind import CollectKind
 from qsym.analysis.TypeCollector import TypeCollector
 from qsym.analysis.TypeChecker import TypeChecker
 import graphviz

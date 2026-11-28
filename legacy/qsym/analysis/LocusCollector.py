@@ -1,5 +1,5 @@
 from asts.qafny import Programmer
-from .CollectKind import *
+from asts.qafny.CollectKind import *
 
 def joinRange(q1:QXQRange, qs:list[QXQRange]):
     tmp = []

@@ -1,5 +1,5 @@
 #import LocusCollector
-from .CollectKind import *
+from asts.qafny.CollectKind import *
 from .SimpAExp import SimpAExp
 from .SubstAExp import SubstAExp
 from asts.qafny.Programmer import *

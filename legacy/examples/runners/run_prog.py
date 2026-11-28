@@ -9,7 +9,7 @@ from antlr4 import FileStream, CommonTokenStream
 from parsers.qafny.ExpLexer import ExpLexer
 from parsers.qafny.ExpParser import ExpParser
 from commons.ProgramTransformer import ProgramTransformer
-from qsym.analysis.CollectKind import CollectKind
+from asts.qafny.CollectKind import CollectKind
 
 from parsers.py2qfy import PythonToQafny
 

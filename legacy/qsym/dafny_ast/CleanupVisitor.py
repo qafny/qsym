@@ -1,7 +1,7 @@
 #import TargetProgrammer
-from .TargetProgrammer import *
+from asts.dafny.TargetProgrammer import *
 
-from .TargetProgramVisitor import TargetProgramVisitor
+from asts.dafny.TargetProgramVisitor import TargetProgramVisitor
 
 
 class CleanupVisitor(TargetProgramVisitor):

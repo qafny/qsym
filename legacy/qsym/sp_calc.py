@@ -158,7 +158,7 @@ class SPVisitor:
             st.cstore[k] = v
 
         # Also install binding defaults if bindings are QXBind nodes with initializers (ignored if absent)
-        from qsym.analysis.CollectKind import CollectKind
+        from asts.qafny.CollectKind import CollectKind
         from asts.qafny.Programmer import QXBind, TySingle
 
         collector = CollectKind()

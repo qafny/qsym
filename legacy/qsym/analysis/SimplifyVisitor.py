@@ -1,6 +1,5 @@
-
-from asts.qafny.Programmer import QXCall, QXNum, QXBin
-from .SubstAExp import SubstAExp
+from asts.qafny.nodes import QXCall, QXNum, QXBin
+from legacy.qsym.analysis import SubstAExp
 
 
 class SimplifyVisitor(SubstAExp):

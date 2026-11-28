@@ -234,6 +234,9 @@ class QafnyTypeChecker(QafnyProgramVisitor):
         self.counter = counter
         self.errors = []
 
+    def get_tenv(self):
+        return self.tenv
+
     def kenv(self):
         return self.kinds
 

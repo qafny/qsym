@@ -1,12 +1,10 @@
-#import TargetProgrammer
-#import AbstractTargetVisitor
-from .TargetProgrammer import *
-from .AbstractTargetVisitor import *
+from typing import List
 
-#from .AbstractProgramVisitor import AbstractProgramVisitor
+from asts.dafny.nodes import *
+from asts.dafny.base import DafnyAbstractProgramVisitor
 
 
-class TargetProgramVisitor(AbstractTargetVisitor):
+class DafnyProgramVisitor(DafnyAbstractProgramVisitor):
 
     def visit(self, ctx):
         match ctx:
@@ -142,7 +140,7 @@ class TargetProgramVisitor(AbstractTargetVisitor):
         return ctx.next().accept(self)
 
     def visitComp(self, ctx: DXComp):
-#        print('\nvisitComp', ctx)
+        #        print('\nvisitComp', ctx)
         ctx.left().accept(self)
         ctx.right().accept(self)
 
@@ -182,12 +180,12 @@ class TargetProgramVisitor(AbstractTargetVisitor):
     def visitCast(self, ctx: DXCast):
         ctx.type().accept(self)
         ctx.next().accept(self)
-    
+
     def visitLength(self, ctx: DXLength):
         ctx.var().accept(self)
 
     def visitSeqComp(self, ctx: DXSeqComp):
-#        print('\n okay, lets see TPV', ctx)
+        #        print('\n okay, lets see TPV', ctx)
         ctx.size().accept(self)
         ctx.idx().accept(self)
         ctx.spec().accept(self) if ctx.spec() is not None else None
@@ -198,3 +196,145 @@ class TargetProgramVisitor(AbstractTargetVisitor):
         ctx.constrs().accept(self)
         return ctx
 
+
+class DafnyProgramGenerator(DafnyProgramVisitor):
+
+    def visitMethod(self, ctx: DXMethod):
+        bindings = [binding.accept(self) for binding in ctx.bindings()]
+        returns = [returne.accept(self) for returne in ctx.returns()]
+        conds = [cond.accept(self) for cond in ctx.conds()]
+        stmts = [stmt.accept(self) for stmt in ctx.stmts()]
+
+        return DXMethod(ctx.ID(), ctx.axiom(), bindings, returns, conds, stmts, ctx.is_function(), ctx.line())
+
+    def visitProgram(self, ctx: DXProgram):
+        methods = []
+        for method in ctx.method():
+            methods.append(method.accept(self))
+
+        return DXProgram(methods, ctx.line())
+
+    def visitAll(self, ctx: DXAll):
+        bind = ctx.bind().accept(self)
+        next = ctx.next().accept(self)
+
+        return DXAll(bind, next, ctx.line())
+
+    def visitNot(self, ctx: DXNot):
+        next = ctx.next().accept(self)
+
+        return DXNot(next, ctx.line())
+
+    def visitComp(self, ctx: DXComp):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return DXComp(ctx.op(), left, right, ctx.line())
+
+    def visitInRange(self, ctx: DXInRange):
+        x = ctx.bind().accept(self)
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return DXInRange(x, left, right, ctx.line())
+
+    def visitAssert(self, ctx: DXAssert):
+        spec = ctx.spec().accept(self)
+
+        return DXAssert(spec, ctx.line())
+
+    def visitRequires(self, ctx: DXRequires):
+        spec = ctx.spec().accept(self)
+
+        return DXRequires(spec, ctx.line())
+
+    def visitEnsures(self, ctx: DXEnsures):
+        spec = ctx.spec().accept(self)
+
+        return DXEnsures(spec, ctx.line())
+
+    def visitInit(self, ctx: DXInit):
+        binding = ctx.binding().accept(self)
+        exp = ctx.exp().accept(self) if ctx.exp() else None
+
+        return DXInit(binding, exp, ctx.line())
+
+    def visitAssign(self, ctx: DXAssign):
+        ids = [idx.accept(self) for idx in ctx.ids()]
+        exp = ctx.exp().accept(self)
+
+        return DXAssign(ids, exp, ctx.init(), ctx.line())
+
+    def visitIf(self, ctx: DXIf):
+        cond = ctx.cond().accept(self)
+        left = [stmt.accept(self) for stmt in ctx.left()]
+        right = [stmt.accept(self) for stmt in ctx.right()]
+
+        return DXIf(cond, left, right, ctx.line())
+
+    def visitWhile(self, ctx: DXWhile):
+        cond = ctx.cond().accept(self)
+        stmts = [stmt.accept(self) for stmt in ctx.stmts()]
+        inv = [spec.accept(self) for spec in ctx.inv()]
+
+        return DXWhile(cond, stmts, inv, ctx.line())
+
+    def visitIndex(self, ctx: DXIndex):
+        idx = ctx.bind().accept(self)
+        index = ctx.index().accept(self)
+
+        return DXIndex(idx, index, ctx.line())
+
+    def visitBin(self, ctx: DXBin):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return DXBin(ctx.op(), left, right, ctx.line())
+
+    def visitIfExp(self, ctx: DXIfExp):
+        bexp = ctx.bexp().accept(self)
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return DXIfExp(bexp, left, right, ctx.line())
+
+    def visitUni(self, ctx: DXUni):
+        next = ctx.next().accept(self)
+
+        return DXUni(ctx.op(), next, ctx.line())
+
+    def visitBind(self, ctx: DXBind):
+        ty = ctx.type().accept(self) if ctx.type() else None
+
+        return DXBind(ctx.ID(), ty, ctx.num(), ctx.line())
+
+    def visitNum(self, ctx: DXNum):
+        return DXNum(ctx.val(), ctx.line())
+
+    def visitReal(self, ctx: DXReal):
+        return DXReal(ctx.real(), ctx.line())
+
+    def visitCast(self, ctx: DXCast):
+        stype = ctx.type().accept(self)
+        next = ctx.next().accept(self)
+
+        return DXCast(stype, next, ctx.line())
+
+    def visitCall(self, ctx: DXCall):
+        exps = [exp.accept(self) for exp in ctx.exps()]
+
+        return DXCall(ctx.ID(), exps, ctx.end(), ctx.line())
+
+    def visitSType(self, ctx: SType):
+        return SType(ctx.type(), ctx.line())
+
+    def visitSeqType(self, ctx: SeqType):
+        ty = ctx.type().accept(self)
+
+        return SeqType(ty, ctx.line())
+
+    def visitFunType(self, ctx: FunType):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return FunType(left, right, ctx.line())

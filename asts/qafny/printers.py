@@ -1,7 +1,8 @@
-from .ProgramVisitor import ProgramVisitor
-from .Programmer import *
+from asts.qafny.program import QafnyProgramVisitor
+from asts.qafny.nodes import *
 
-class PrettyPrinter(ProgramVisitor):
+
+class PrettyPrinter(QafnyProgramVisitor):
     """Visitor for pretty printing quantum states and types"""
     
     def visitProgram(self, ctx: QXProgram):

@@ -1,9 +1,8 @@
-from .Programmer import *
+from asts.qafny.nodes import *
+from asts.qafny.base import QafnyAbstractProgramVisitor
 
-from .AbstractProgramVisitor import AbstractProgramVisitor
 
-
-class ProgramVisitor(AbstractProgramVisitor):
+class QafnyProgramVisitor(QafnyAbstractProgramVisitor):
 
     def visit(self, ctx):
         match ctx:
@@ -501,3 +500,392 @@ class ProgramVisitor(AbstractProgramVisitor):
             return ctx.location().accept(self)
         else:
             return ctx.location()
+
+
+class QafnyProgramGenerator(QafnyProgramVisitor):
+
+    def visitProgram(self, ctx: QXProgram):
+        stmts = [stmt.accept(self) for stmt in ctx.topLevelStmts()]
+        return QXProgram(stmts, ctx.line_number())
+
+    def visitInclude(self, ctx: QXInclude):
+        return QXInclude(ctx.path(), ctx.line_number())
+
+    def visitMethod(self, ctx: QXMethod):
+        bindings = [binding.accept(self) for binding in ctx.bindings()]
+        returns = [returne.accept(self) for returne in ctx.returns()]
+        conds = [cond.accept(self) for cond in ctx.conds()]
+        stmts = [stmt.accept(self) for stmt in ctx.stmts()]
+
+        return QXMethod(ctx.ID(), ctx.axiom(), bindings, returns, conds, stmts, ctx.line_number())
+
+    def visitFunction(self, ctx: QXFunction):
+        bindings = [binding.accept(self) for binding in ctx.bindings()]
+        rty = ctx.return_type().accept(self)
+        arith_expr = ctx.arith_expr().accept(self)
+
+        return QXFunction(ctx.ID(), ctx.axiom(), bindings, rty, arith_expr, ctx.line_number())
+
+    def visitLemma(self, ctx: QXLemma):
+        bindings = [binding.accept(self) for binding in ctx.bindings()]
+        conds = [cond.accept(self) for cond in ctx.conds()]
+
+        return QXLemma(ctx.ID(), ctx.axiom(), bindings, conds, ctx.line_number())
+
+    def visitPredicate(self, ctx: QXPredicate):
+        bindings = [binding.accept(self) for binding in ctx.bindings()]
+        arith_expr = ctx.arith_expr().accept(self)
+
+        return QXPredicate(ctx.ID(), bindings, arith_expr, ctx.line_number())
+
+    def visitRequires(self, ctx: QXRequires):
+        spec = ctx.spec().accept(self)
+
+        return QXRequires(spec, ctx.line_number())
+
+    def visitEnsures(self, ctx: QXEnsures):
+        spec = ctx.spec().accept(self)
+
+        return QXEnsures(spec, ctx.line_number())
+
+    def visitInvariant(self, ctx: QXInvariant):
+        spec = ctx.spec().accept(self)
+
+        return QXInvariant(spec, ctx.line_number())
+
+    def visitDecreases(self, ctx: QXDecreases):
+        arith_expr = ctx.aexp().accept(self)
+
+        return QXDecreases(arith_expr, ctx.line_number())
+
+    def visitSeparates(self, ctx: QXSeparates):
+        loci = [locus.accept(self) for locus in ctx.locus()]
+
+        return QXSeparates(loci, ctx.line_number())
+
+    def visitAssert(self, ctx: QXAssert):
+        spec = ctx.spec().accept(self)
+
+        return QXAssert(spec, ctx.line_number())
+
+    def visitBreak(self, ctx: QXBreak):
+        return QXBreak(ctx.line())
+
+    def visitCall(self, ctx: QXCall):
+        exps = [exp.accept(self) for exp in ctx.exps()]
+
+        return QXCall(ctx.ID(), exps, ctx.inverse(), ctx.line_number())
+
+    def visitCallStmt(self, ctx: QXCallStmt):
+        exps = [exp.accept(self) for exp in ctx.exps()]
+
+        return QXCall(ctx.ID(), exps, ctx.inverse(), ctx.line_number())
+
+    def visitCAssign(self, ctx: QXCAssign):
+        idx = ctx.ids().accept(self)
+        expr = ctx.aexp().accept(self)
+
+        return QXCAssign(idx, expr, ctx.line_number())
+
+    def visitCast(self, ctx: QXCast):
+        qty = ctx.qty().accept(self)
+        loci = [locus.accept(self) for locus in ctx.locus()]
+
+        return QXCast(qty, loci, ctx.line_number())
+
+    def visitFor(self, ctx: QXFor):
+        crange = ctx.crange().accept(self)
+        conds = [cond.accept(self) for cond in ctx.conds()]
+        stmts = [stmt.accept(self) for stmt in ctx.stmts()]
+
+        return QXFor(crange, conds, stmts, ctx.line_number())
+
+    def visitIf(self, ctx: QXIf):
+        bexp = ctx.bexp().accept(self)
+        stmts = [stmt.accept(self) for stmt in ctx.stmts()]
+        else_stmts = [stmt.accept(self) for stmt in ctx.else_stmts()]
+
+        return QXIf(bexp, stmts, else_stmts, ctx.line_number())
+
+    def visitInit(self, ctx: QXInit):
+        binding = ctx.binding().accept(self)
+
+        return QXInit(binding, ctx.line_number())
+
+    def visitMeasure(self, ctx: QXMeasure):
+        idx = ctx.ids().accept(self)
+        if isinstance(ctx.locus(), list):
+            loci = [locus.accept(self) for locus in ctx.locus()]
+        else:
+            loci = ctx.locus()
+
+        res = ctx.res().accept(self) if ctx.res() else None
+
+        return QXMeasure(idx, loci, res, ctx.line_number())
+
+    def visitMeasureAbort(self, ctx: QXMeasureAbort):
+        loci = ctx.locus().accept(self)
+        res = ctx.res().accept(self) if ctx.res() else None
+
+        return QXMeasureAbort(loci, res, ctx.line_number())
+
+    def visitQAssign(self, ctx: QXQAssign):
+        if isinstance(ctx.location(), list):
+            location = [lc.accept(self) for lc in ctx.location()]
+        else:
+            location = ctx.location()
+
+        exp = ctx.exp().accept(self)
+
+        return QXQAssign(location, exp, ctx.line_number())
+
+    def visitQCreate(self, ctx: QXQCreate):
+        qrange = ctx.qrange().accept(self)
+        size = ctx.size().accept(self)
+
+        return QXQCreate(qrange, size, ctx.line_number())
+
+    def visitReturn(self, ctx: QXReturn):
+        return QXReturn(ctx.ids(), ctx.line_number())
+
+    def visitWhile(self, ctx: QXWhile):
+        bexp = ctx.bexp().accept(self)
+        conds = [cond.accept(self) for cond in ctx.conds()]
+        stmts = [stmt.accept(self) for stmt in ctx.stmts()]
+
+        return QXWhile(bexp, conds, stmts, ctx.line_number())
+
+    def visitPartPredicate(self, ctx: QXPartPredicate):
+        amplitude = ctx.amplitude().accept(self)
+        predicate = ctx.predicate().accept(self)
+
+        return QXPartPredicate(amplitude, predicate, ctx.line_number())
+
+    def visitPartsection(self, ctx: QXPartsection):
+        amplitude = ctx.amplitude().accept(self)
+        ket = ctx.ket().accept(self)
+        predicate = ctx.predicate().accept(self)
+
+        return QXPartsection(amplitude, ket, predicate, ctx.line_number())
+
+    def visitPart(self, ctx: QXPart):
+        num = ctx.qnum().accept(self)
+        fname = ctx.fname().accept(self)
+        tamp = ctx.trueAmp().accept(self)
+        famp = ctx.falseAmp().accept(self)
+
+        return QXPart(num, fname, tamp, famp, ctx.line_number())
+
+    def visitPartWithPredicates(self, ctx: QXPartWithPredicates):
+        num = ctx.qnum().accept(self) if ctx.qnum() else None
+        tp = ctx.truePred().accept(self)
+        fp = ctx.falsePred().accept(self)
+
+        return QXPartWithPredicates(num, tp, fp, ctx.line_number())
+
+    def visitPartGroup(self, ctx: QXPartGroup):
+        bool_lit = ctx.bool().accept(self)
+        amplitude = ctx.amplitude().accept(self)
+
+        return QXPartGroup(ctx.fpred(), bool_lit, amplitude, ctx.line_number())
+
+    def visitPartLambda(self, ctx: QXPartLambda):
+        amplitude = ctx.amplitude().accept(self)
+
+        return QXPartLambda(ctx.fpred(), amplitude, ctx.line_number())
+
+    def visitPartWithSections(self, ctx: QXPartWithSections):
+        sections = [section.accept(self) for section in ctx.sections()]
+
+        return QXPartWithSections(sections, ctx.line_number())
+
+    def visitSingleT(self, ctx: TySingle):
+        return TySingle(ctx.type(), ctx.line_number())
+
+    def visitArrayT(self, ctx: TyArray):
+        ty = ctx.type().accept(self)
+
+        return TyArray(ty, ctx.line_number())
+
+    def visitTySet(self, ctx: TySet):
+        ty = ctx.type().accept(self)
+
+        return TySet(ty, ctx.line_number())
+
+    def visitQ(self, ctx: TyQ):
+        flag = ctx.flag().accept(self)
+
+        return TyQ(flag, ctx.line_number())
+
+    def visitFun(self, ctx: TyFun):
+        parameters = [param.accept(self) for param in ctx.params()]
+        rty = ctx.return_type().accept(self)
+
+        return TyFun(parameters, rty, ctx.line_number())
+
+    def visitNor(self, ctx: TyNor):
+        return TyNor(ctx.line_number())
+
+    def visitTyHad(self, ctx: TyHad):
+        return TyHad(ctx.line_number())
+
+    def visitEn(self, ctx: TyEn):
+        flag = ctx.flag().accept(self)
+
+        return TyEn(flag, ctx.line_number())
+
+    def visitAA(self, ctx: TyAA):
+        flag = ctx.flag().accept(self)
+        qrange = ctx.qrange().accept(self) if ctx.qrange() else None
+
+        return TyAA(flag, qrange, ctx.line_number())
+
+    def visitBin(self, ctx: QXBin):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return QXBin(ctx.op(), left, right, ctx.line_number())
+
+    def visitBind(self, ctx: QXBind):
+        ty = ctx.type().accept(self)
+
+        return QXBind(ctx.ID(), ty, ctx.line_number())
+
+    def visitIfExp(self, ctx: QXIfExp):
+        bexp = ctx.bexp().accept(self)
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return QXIfExp(bexp, left, right, ctx.line_number())
+
+    def visitMemberAccess(self, ctx: QXMemberAccess):
+        return QXMemberAccess(ctx.ids(), ctx.line_number())
+
+    def visitNegation(self, ctx: QXNegation):
+        aexp = ctx.aexp().accept(self)
+
+        return QXNegation(aexp, ctx.line_number())
+
+    def visitQIndex(self, ctx: QXQIndex):
+        index = ctx.index().accept(self)
+
+        return QXQIndex(ctx.ID(), index, ctx.line_number())
+
+    def visitSumAExp(self, ctx: QXSumAExp):
+        sumx = ctx.sum().accept(self)
+        aexp = ctx.aexp().accept(self)
+
+        return QXSumAExp(sumx, aexp, ctx.line_number())
+
+    def visitUni(self, ctx: QXUni):
+        next = ctx.next().accept(self)
+
+        return QXUni(ctx.op(), next, ctx.line_number())
+
+    def visitBool(self, ctx: QXComp):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return QXBool(ctx.op(), left, right, ctx.line_number())
+
+    def visitCNot(self, ctx: QXCNot):
+        next = ctx.next().accept(self)
+
+        return QXCNot(next, ctx.line_number())
+
+    def visitLogic(self, ctx: QXLogic):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return QXLogic(ctx.op(), left, right, ctx.line_number())
+
+    def visitQComp(self, ctx: QXQComp):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+        index = ctx.index().accept(self)
+
+        return QXQComp(ctx.op(), left, right, index, ctx.line_number())
+
+    def visitQNot(self, ctx: QXQNot):
+        next = ctx.next().accept(self)
+
+        return QXQNot(next, ctx.line_number())
+
+    def visitQSpec(self, ctx: QXQSpec):
+        loci = [locus.accept(self) for locus in ctx.locus()]
+        qty = ctx.qty().accept(self)
+        states = [state.accept(self) for state in ctx.states()]
+
+        return QXQSpec(loci, qty, states, ctx.line_number())
+
+    def visitAll(self, ctx: QXAll):
+        bind = ctx.bind().accept(self)
+        bounds = ctx.bounds().accept(self)
+        next = ctx.next().accept(self)
+
+        return QXAll(bind, bounds, next, ctx.line_number())
+
+    def visitSum(self, ctx: QXSum):
+        sums = [sumx.accept(self) for sumx in ctx.sums()]
+        amp = ctx.amp().accept(self)
+        tensor = ctx.kets().accept(self)
+
+        return QXSum(sums, amp, tensor, ctx.line_number())
+
+    def visitTensor(self, ctx: QXTensor):
+        kets = [ket.accept(self) for ket in ctx.kets()]
+        crange = ctx.range().accept(self) if ctx.range() else None
+
+        return QXTensor(kets, ctx.ID(), crange, ctx.line_number())
+
+    def visitSKet(self, ctx: QXSKet):
+        vector = ctx.vector().accept(self)
+
+        return QXSKet(vector, ctx.length(), ctx.negative(), ctx.line_number())
+
+    def visitVKet(self, ctx: QXVKet):
+        vector = ctx.vector().accept(self)
+
+        return QXVKet(vector, ctx.line_number())
+
+    def visitOracle(self, ctx: QXOracle):
+        bindings = [binding.accept(self) for binding in ctx.bindings()]
+        phase = ctx.phase().accept(self)
+        kets = [ket.accept(self) for ket in ctx.kets()]
+
+        return QXOracle(bindings, phase, kets, ctx.inverse(), ctx.line_number())
+
+    def visitSingle(self, ctx: QXSingle):
+        return QXSingle(ctx.op(), ctx.line_number())
+
+    def visitCon(self, ctx: QXCon):
+        crange = ctx.crange().accept(self)
+        condition = ctx.condition().accept(self)
+
+        return QXCon(ctx.ID(), condition, crange, ctx.line_number())
+
+    def visitCRange(self, ctx: QXCRange):
+        left = ctx.left().accept(self)
+        right = ctx.right().accept(self)
+
+        return QXCRange(left, right, ctx.line_number())
+
+    def visitNum(self, ctx: QXNum):
+        return QXNum(ctx.num(), ctx.line_number())
+
+    def visitBoolLiteral(self, ctx: QXBoolLiteral):
+        return QXBoolLiteral(ctx.value(), ctx.line_number())
+
+    def visitHad(self, ctx: QXHad):
+        return QXHad(ctx.state(), ctx.line_number())
+
+    def visitSet(self, ctx: QXSet):
+        members = [member.accept(self) for member in ctx.members()]
+
+        return QXSet(members, ctx.line_number())
+
+    def visitQRange(self, ctx: QXQRange):
+        index = ctx.index().accept(self)
+        crange = ctx.crange().accept(self)
+
+        return QXQRange(ctx.location(), index, crange, ctx.line_number())

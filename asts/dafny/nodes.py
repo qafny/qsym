@@ -1,11 +1,9 @@
-from . AbstractTargetVisitor import AbstractTargetVisitor
+from asts.dafny.base import DafnyAbstractProgramVisitor
 
-
-# Dafny's AST
 
 class DXTop:
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         pass
 
     def __repr__(self):
@@ -13,7 +11,7 @@ class DXTop:
 
 class DXType(DXTop):
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         pass
 
     def __repr__(self):
@@ -21,7 +19,7 @@ class DXType(DXTop):
 
 class DXSpec(DXTop):
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         pass
 
     def __repr__(self):
@@ -29,7 +27,7 @@ class DXSpec(DXTop):
 
 class DXStmt(DXTop):
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         pass
 
     def __repr__(self):
@@ -38,7 +36,7 @@ class DXStmt(DXTop):
 class DXAExp(DXTop):
     '''Parent class of all arithmetic operations representable in Dafny'''
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         pass
 
     def __repr__(self):
@@ -46,7 +44,7 @@ class DXAExp(DXTop):
 
 class DXConds(DXTop):
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         pass 
 
     def __repr__(self):
@@ -54,7 +52,7 @@ class DXConds(DXTop):
 
 class DXBool(DXSpec, DXType):
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         pass 
 
     def __repr__(self):
@@ -67,7 +65,7 @@ class SType(DXType):
         self._name = name
         self._line_number = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitSType(self)
 
     def type(self):
@@ -85,7 +83,7 @@ class SeqType(DXType):
         self._ty = ty
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitSeqType(self)
 
     def type(self):
@@ -104,7 +102,7 @@ class FunType(DXType):
         self._right = right
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitFunType(self)
 
     def left(self):
@@ -127,7 +125,7 @@ class DXBin(DXAExp):
         self._right = right
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitBin(self)
 
     def op(self):
@@ -153,7 +151,7 @@ class DXIfExp(DXAExp):
         self._right = right
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitIfExp(self)
 
     def bexp(self):
@@ -179,7 +177,7 @@ class DXLogic(DXBool):
         self._right = right
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitLogic(self)
 
     def op(self):
@@ -205,7 +203,7 @@ class DXComp(DXBool):
         self._right = right
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitComp(self)
 
     def op(self):
@@ -230,7 +228,7 @@ class DXUni(DXAExp):
         self._next = next
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitUni(self)
 
     def op(self):
@@ -254,7 +252,7 @@ class DXUni(DXAExp):
 #         self._type = type
 #         self._line = line
 
-#     def accept(self, visitor: AbstractTargetVisitor):
+#     def accept(self, visitor: DafnyAbstractProgramVisitor):
 #         return visitor.visitCast(self)
 
 #     def aexp(self) -> DXAExp:
@@ -276,7 +274,7 @@ class DXNum(DXType, DXAExp):
         self._val = val
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitNum(self)
 
     def val(self):
@@ -298,7 +296,7 @@ class DXReal(DXType, DXAExp):
         self._value = value
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitReal(self)
 
     def real(self):
@@ -319,7 +317,7 @@ class DXNot(DXBool):
         self._next = next
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitNot(self)
 
     def next(self):
@@ -339,7 +337,7 @@ class DXBind(DXAExp):
         self._num = num
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitBind(self)
 
     def ID(self):
@@ -369,7 +367,7 @@ class DXBoolValue(DXBool):
     def __init__(self, v:bool, line: int = None):
         self._bool = v
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitBind(self)
 
     def value(self):
@@ -389,7 +387,7 @@ class DXList(DXAExp):
         self._exprs = exprs
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitList(self)
 
     def exprs(self):
@@ -407,7 +405,7 @@ class DXLength(DXAExp):
         self._var = var
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitLength(self)
 
     def var(self):
@@ -425,7 +423,7 @@ class DXRequires(DXConds):
         self._spec = spec
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitRequires(self)
 
     def spec(self):
@@ -443,7 +441,7 @@ class DXEnsures(DXConds):
         self._spec = spec
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitEnsures(self)
 
     def spec(self):
@@ -463,7 +461,7 @@ class DXCall(DXStmt, DXAExp):
         self._end = end #variable to check if this is just a function call without assignment so that we can add a semi-colon at the end in PrinterVisitor
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitCall(self)
 
     def ID(self):
@@ -488,7 +486,7 @@ class DXInit(DXStmt):
         self._exp = exp
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitInit(self)
 
     def binding(self):
@@ -510,7 +508,7 @@ class DXIndex(DXAExp):
         self._index = index
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitIndex(self)
 
     def bind(self):
@@ -533,7 +531,7 @@ class DXSlice(DXAExp):
         self._high = high
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitSlice(self)
 
     def bind(self):
@@ -558,7 +556,7 @@ class DXCast(DXAExp):
         self._next = next
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitCast(self)
 
     def type(self):
@@ -581,7 +579,7 @@ class DXInRange(DXBool):
         self._right = right
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitInRange(self)
 
     def bind(self):
@@ -606,7 +604,7 @@ class DXAll(DXBool, DXSpec):
         self._next = next
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitAll(self)
 
     def bind(self):
@@ -629,7 +627,7 @@ class DXWhile(DXStmt):
         self._inv = inv
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitWhile(self)
 
     def cond(self):
@@ -655,7 +653,7 @@ class DXIf(DXStmt):
         self._right = right
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitIf(self)
 
     def cond(self):
@@ -679,7 +677,7 @@ class DXAssert(DXStmt):
         self._spec = spec
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitAssert(self)
 
     def spec(self):
@@ -693,13 +691,13 @@ class DXAssert(DXStmt):
 
 class DXAssign(DXStmt):
 
-    def __init__(self, ids: [DXAExp], exp : DXAExp, init: bool = True, line: int = None):
+    def __init__(self, ids: [DXAExp], exp: DXAExp, init: bool = True, line: int = None):
         self._ids = ids
         self._exp = exp
         self._init = init
         self._line = line
 
-    def accept(self, visitor: AbstractTargetVisitor):
+    def accept(self, visitor: DafnyAbstractProgramVisitor):
         return visitor.visitAssign(self)
 
     def ids(self):
@@ -729,7 +727,7 @@ class DXMethod(DXTop):
         self._is_function = is_function
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitMethod(self)
 
     def ID(self):
@@ -768,7 +766,7 @@ class DXProgram(DXTop):
         self._exps = exps
         self._line = line
 
-    def accept(self, visitor : AbstractTargetVisitor):
+    def accept(self, visitor : DafnyAbstractProgramVisitor):
         return visitor.visitProgram(self)
 
     def method(self):

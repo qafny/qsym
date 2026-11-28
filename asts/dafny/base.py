@@ -1,9 +1,9 @@
 from abc import ABC, abstractmethod
 
 
-class AbstractTargetVisitor(ABC):
+class DafnyAbstractProgramVisitor(ABC):
     """
-    Abstract Base Class for vistors to parsed qafny programs.
+    Abstract Base Class for vistors for dafny programs.
     """
 
     @abstractmethod

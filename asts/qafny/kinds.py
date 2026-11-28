@@ -1,6 +1,6 @@
-from asts.qafny.ProgramVisitor import ProgramVisitor
-
-from asts.qafny.Programmer import *
+from asts.qafny.helpers import compareType
+from asts.qafny.program import QafnyProgramVisitor
+from asts.qafny.nodes import *
 
 
 """
@@ -13,37 +13,9 @@ Things that "push" scope:
 A more advanced kind collector should track the variables for each scope in a nested manner (i,e func_a@loop0@sum_xyz), but we are only tracking the variables for the top-level function
 """
 
-def compareAExp(a1: QXAExp, a2: QXAExp):
-    if a1 is None and a2 is None:
-        return True
-    if a1 is None or a2 is None:
-        return False
-    if isinstance(a1, QXBind) and isinstance(a2, QXBind):
-        return str(a1.ID()) == str(a2.ID()) and compareType(a1.type(), a2.type())
-    if isinstance(a1, QXQIndex) and isinstance(a2, QXQIndex):
-        return str(a1.ID()) == str(a2.ID()) and compareAExp(a1.index(), a2.index())
-    if isinstance(a1, QXBin) and isinstance(a2, QXBin):
-        return a1.op() == a2.op() and compareAExp(a1.left(), a2.left()) and compareAExp(a1.right(), a2.right())
-    if isinstance(a1, QXUni) and isinstance(a2, QXUni):
-        return a1.op() == a2.op() and compareAExp(a1.next(), a2.next())
-    if isinstance(a1, QXNum) and isinstance(a2, QXNum):
-        return a1.num() == a2.num()
-    return False
-
-
-def compareType(t1: QXType, t2: QXType):
-    if t1 is None and t2 is None:
-        return True
-    if t1 is None or t2 is None:
-        return False
-    if isinstance(t1, TySingle) and isinstance(t2, TySingle):
-        return t1.type() == t2.type()
-    if isinstance(t1, TyQ) and isinstance(t2, TyQ):
-        return compareAExp(t1.flag(), t2.flag())
-    return False
 
 # Collects the types of parameters to methods
-class CollectKind(ProgramVisitor):
+class QafnyKindChecker(QafnyProgramVisitor):
     """Implements a kind collector through the visitor pattern.
     The kenv is stored in env and can be retrieved through `get_kenv()`
     The visitor method returns a boolean indicating 

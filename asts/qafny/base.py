@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 
 
-class AbstractProgramVisitor(ABC):
+class QafnyAbstractProgramVisitor(ABC):
     """
     Abstract Base Class for vistors to parsed qafny programs.
     """

@@ -3,7 +3,7 @@ from typing import Optional, Type, TypeVar, Union, Callable, List
 
 import rich.repr
 
-from asts.qafny.types import T, V
+from asts.qafny.definitions import T, V
 from parsers.qafny.utils import hasmembervariable
 
 

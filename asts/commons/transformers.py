@@ -1,51 +1,18 @@
-from LocusCollector import LocusCollector
-from CollectKind import *
-from TypeChecker import TypeChecker, subLocusGen
-
-
-def compareQRange(q1: QXQRange, q2: QXQRange):
-    return (str(q1.ID()) == str(q2.ID())
-            and compareAExp(q1.crange().left(),q2.crange().left())
-            and compareAExp(q1.crange().right(),q2.crange().right()))
-
-def compareRangeLocus(q1: QXQRange, qs: list[QXQRange]):
-    vs = []
-    for i in range(len(qs)):
-        if compareQRange(q1,qs[i]):
-            return (vs + (qs[i+1:len(qs)]))
-        vs = vs + [qs[i]]
-    return None
-
-def compareLocus(q1: list[QXQRange], q2: list[QXQRange]):
-    vs = q2
-    for elem in q1:
-        vs = compareRangeLocus(elem, vs)
-        if vs is None:
-            return None
-
-    return vs
-
-def subLocus(q2: list[QXQRange], qs: list[(list[QXQRange], QXQTy, int)]):
-    vs = q2
-    qsf = []
-    for locus,qty,num in qs:
-        vs = compareLocus(q2, locus)
-        if vs is not None:
-            return locus,qty, num
-    return None
-
-
-def makeMap(ids: list[str], locus: list[QXQRange]):
-    tmp = dict()
-    for i in range(len(ids)):
-        tmp.update({str(ids[i]):locus[i]})
-    return tmp
-
+from asts.commons.helpers import makeVars, replaceAExp, makeIndex
+from asts.dafny.helpers import genType, updateInd
+from asts.qafny.helpers import compareLocus, subLocus, locateAExp, subLocusGen
+from asts.qafny.bindings import QafnyBindingChecker
+from asts.qafny.nodes import *
+from asts.qafny.program import QafnyProgramVisitor
+from asts.qafny.loci import QafnyLocusChecker
+from asts.dafny.nodes import *
+from asts.dafny.substitutions import VariableIDSubstitutionDafnyProgramGenerator
+from asts.qafny.types import QafnyTypeChecker
 
 
 # In the transfer below. transferring a stmt/exp results in a list of resulting stmts in Dafny
 # but transferring logic specification results in one specification
-class ProgramTransfer(ProgramVisitor):
+class QafnyToDafnyTransformer(QafnyProgramVisitor):
 
     def __init__(self, kenv: dict, tenv: dict):
         # need st --> state we are deling with
@@ -137,12 +104,6 @@ class ProgramTransfer(ProgramVisitor):
                 v = self.calRange(elem.crange())
                 self.sizemap.update({(elem.ID(), num):v})
 
-
-
-    
-    #generate returns with different variables than input so that we can use then in ensures (since lists are immutable in dafny)
-
-
     def removeLocus(self, n:int):
         vs = []
         for i in range(len(self.varnums)):
@@ -154,7 +115,6 @@ class ProgramTransfer(ProgramVisitor):
                 vs += [(locus,qty,num)]
 
         self.varnums = vs
-
 
     def replaceType(self, n:int, t:QXQTy):
         vs = []
@@ -172,7 +132,7 @@ class ProgramTransfer(ProgramVisitor):
     #2) for quantum variable, do not gen argument in qafny,
     # but take in the loci in requires, and gen variables according to loci with correct types.
     # We need to create a typechecker here.
-    def visitMethod(self, ctx: Programmer.QXMethod):
+    def visitMethod(self, ctx: QXMethod):
         self.fvar = str(ctx.ID())
         self.fkenv = self.kenv.get(self.fvar)
         self.ftenvp = self.tenv.get(self.fvar)[0]
@@ -209,11 +169,10 @@ class ProgramTransfer(ProgramVisitor):
         axiom = ctx.axiom()
         tmpstmt = []
         if not axiom:
-            tc = TypeChecker(self.kenv, self.tenv, self.varnums, self.counter)
+            tc = QafnyTypeChecker(self.kenv, self.tenv, self.varnums, self.counter)
             for stmtelem in ctx.stmts():
                 stmtelem.accept(tc)
 #                s = stmtelem.accept(self)
-        
 
         for condelem in ctx.conds():
             if isinstance(condelem, QXEnsures):
@@ -229,15 +188,14 @@ class ProgramTransfer(ProgramVisitor):
         
         return DXMethod(str(self.fvar), axiom, tmpbind, tmpreturn, tmpcond, tmpstmt)
 
-
-    def visitProgram(self, ctx: Programmer.QXProgram):
+    def visitProgram(self, ctx: QXProgram):
         tmp = []
         for elem in ctx.method():
             tmp.append(elem.accept(self))
         return DXProgram(tmp)
 
 
-    def visitBind(self, ctx: Programmer.QXBind):
+    def visitBind(self, ctx: QXBind):
         if isinstance(ctx.type(), TySingle):
             ty = ctx.type().accept(self)
             return DXBind(ctx.ID(), ty, None)
@@ -246,29 +204,27 @@ class ProgramTransfer(ProgramVisitor):
         return None
 
 
-    def visitAssert(self, ctx: Programmer.QXAssert):
+    def visitAssert(self, ctx: QXAssert):
         v = ctx.spec().accept(self)
         x = [DXAssert(i) for i in v] if isinstance(v,list) else DXAssert(v)
         return x
         
 
-    def visitRequires(self, ctx: Programmer.QXRequires):
+    def visitRequires(self, ctx: QXRequires):
         v = ctx.spec().accept(self)
         x = [DXRequires(i) for i in v]
         return x
 
 
-    def visitEnsures(self, ctx: Programmer.QXEnsures):
+    def visitEnsures(self, ctx: QXEnsures):
         v = ctx.spec().accept(self)
         x = [DXEnsures(i) for i in v]
         return x
 
-
-    def visitCRange(self, ctx: Programmer.QXCRange):
+    def visitCRange(self, ctx: QXCRange):
         super().visitCRange(ctx)
 
-
-    def visitCast(self, ctx: Programmer.QXCast):
+    def visitCast(self, ctx: QXCast):
         v = subLocus(ctx.locus(), self.varnums)
         if v is not None:
             loc,qty,num = v
@@ -296,12 +252,12 @@ class ProgramTransfer(ProgramVisitor):
 
 
 
-    def visitInit(self, ctx: Programmer.QXInit):
+    def visitInit(self, ctx: QXInit):
         return DXInit(ctx.binding().accept(self))
 
 
     #substitution
-    #subst = SubstAExp(id, DXBind)
+    #subst = VariableIDSubstitutionDafnyProgramGenerator(id, DXBind)
     #subst.visit(AEXp)
 
     def genPreds(self, locus: [QXQRange], t:QXQTy, num: int, newNum: int, ids : [str], kets:[QXKet], phase: QXAExp, unchanged_range: [QXQRange]):
@@ -357,9 +313,6 @@ class ProgramTransfer(ProgramVisitor):
             for i in range(t.flag().num()):
                 pVar = DXIndex(pVar, DXBind('tmp', SType('nat'), tcount))
                 tcount += 1
-
-
-
             
             newVars = makeVars(locus, t, newNum)
             newPVar = newVars[0]
@@ -374,7 +327,6 @@ class ProgramTransfer(ProgramVisitor):
                     new_ucr.append(i)
                 else:
                     tmpKVars.append(i)
-            
 
             newKVars = tmpKVars
             
@@ -396,9 +348,8 @@ class ProgramTransfer(ProgramVisitor):
 
             tmpSubs = []
             for i in range(len(ids)):
-                subst = SubstDAExp(ids[i], tmp_kVars[i])
+                subst = VariableIDSubstitutionDafnyProgramGenerator(ids[i], tmp_kVars[i])
                 tmpSubs += [subst]
-
 
             res = []
             for ket in kets:
@@ -432,7 +383,7 @@ class ProgramTransfer(ProgramVisitor):
                 if isinstance(vars[i].type(),SeqType) and isinstance(vars[i].type().type(), SType) and vars[i].type().type().type() == 'bv1':
                     vars[i] = DXCall('castBVInt', [vars[i]])
                     self.libFuns.add('castBVInt')
-                subst = SubstDAExp(ids[i], vars[i])
+                subst = VariableIDSubstitutionDafnyProgramGenerator(ids[i], vars[i])
                 tmpSubs += [subst]
             newVars = makeVars(locus, t, newNum)
 
@@ -464,7 +415,7 @@ class ProgramTransfer(ProgramVisitor):
                     tarExp = locateAExp(locus, loc[i], lexp)
                     if tarExp is None:
                         return None
-                    subst = SubstDAExp(ids[i], tarExp)
+                    subst = VariableIDSubstitutionDafnyProgramGenerator(ids[i], tarExp)
                     tmpSubs += [subst]
 
                 res = []
@@ -483,8 +434,6 @@ class ProgramTransfer(ProgramVisitor):
 
                 return DXBin("*", pexp, newp), lexp
 
-
-
     def genKetList(self, varmap: dict, flag: int, num:int, ids: list[str], kets: list[QXKet]):
         tmp = []
         for i in range(len(ids)):
@@ -501,7 +450,7 @@ class ProgramTransfer(ProgramVisitor):
         return tmp
 
 
-    def visitQAssign(self, ctx: Programmer.QXQAssign):
+    def visitQAssign(self, ctx: QXQAssign):
         v = subLocus(ctx.locus(), self.varnums)
         if v is not None:
             loc,qty,num = v
@@ -570,7 +519,7 @@ class ProgramTransfer(ProgramVisitor):
                 name = "newFun" + str(self.counter)
                 self.counter += 1
 
-                ic = BindingCollector()
+                ic = QafnyBindingChecker()
                 varids = []
                 for i in ctx.exp().vectors():
                     tmp = [x.accept(self) for x in i.vector().accept(ic) if x.ID() not in ctx.exp().ids()]
@@ -597,21 +546,19 @@ class ProgramTransfer(ProgramVisitor):
         return None
 
 
-    def visitMeasure(self, ctx: Programmer.QXMeasure):
+    def visitMeasure(self, ctx: QXMeasure):
         return super().visitMeasure(ctx)
 
-    def visitCAssign(self, ctx: Programmer.QXCAssign):
-        return DXAssign([DXVar(ctx.ID())], ctx.aexp().accept(self))
+    def visitCAssign(self, ctx: QXCAssign):
+        return QXCAssign([DXBind(x) for x in ctx.ids()], ctx.aexp().accept(self), line=ctx.line_number())
 
-
-
-    def visitIf(self, ctx: Programmer.QXIf):
+    def visitIf(self, ctx: QXIf):
         if isinstance(ctx.bexp(), QXBool):
             bex = ctx.bexp().accept(self)
             terms = []
             for elem in ctx.stmts():
                 terms += elem.accept(self)
-            typeCheck = TypeChecker(self.fkenv, self.tenv, self.varnums, self.counter)
+            typeCheck = QafnyTypeChecker(self.fkenv, self.tenv, self.varnums, self.counter)
             typeCheck.visit(ctx)
             self.fkenv = typeCheck.kenv()
             self.varnums = typeCheck.renv()
@@ -621,7 +568,7 @@ class ProgramTransfer(ProgramVisitor):
 
         #the below one is an example for en(1) typed only
         #we might need to deal with other cases like aa type, and had type
-        lcollect = LocusCollector()
+        lcollect = QafnyLocusChecker()
         lcollect.visit(ctx.bexp())
         for elem in ctx.stmts():
             lcollect.visit(elem)
@@ -695,7 +642,7 @@ class ProgramTransfer(ProgramVisitor):
         result += [DXInit(vx, DXNum(0)), wil]
         return result
 
-    def visitFor(self, ctx: Programmer.QXFor):
+    def visitFor(self, ctx: QXFor):
         x = ctx.ID()
         tmpinvs = []
         for inv in ctx.inv():
@@ -717,52 +664,52 @@ class ProgramTransfer(ProgramVisitor):
     #and then recall the coming back states
     #I mean this might live inside a quantum conditional
     #To transfer a quantum conditional, we might need to do so
-    def visitCall(self, ctx: Programmer.QXCall):
+    def visitCall(self, ctx: QXCall):
         return DXCall(str(ctx.ID()), [x.accept(self) for x in ctx.exps()])
 
-    def visitSingleT(self, ctx: Programmer.TySingle):
+    def visitSingleT(self, ctx: TySingle):
         return SType(ctx.type())
 
-    def visitArrayT(self, ctx: Programmer.TyArray):
+    def visitArrayT(self, ctx: TyArray):
         ty = ctx.type().accept(self)
         return SeqType(ty)
 
-    def visitFun(self, ctx: Programmer.TyFun):
+    def visitFun(self, ctx: TyFun):
         super().visitFun(ctx)
 
-    def visitQ(self, ctx: Programmer.TyQ):
+    def visitQ(self, ctx: TyQ):
         return ctx.flag().accept(self)
 
-    def visitCNot(self, ctx: Programmer.QXCNot):
+    def visitCNot(self, ctx: QXCNot):
         v = ctx.next().accept(self)
         return DXNot(v)
 
-    def visitNor(self, ctx: Programmer.TyNor):
+    def visitNor(self, ctx: TyNor):
         return super().visitNor(ctx)
 
-    def visitTyHad(self, ctx: Programmer.TyHad):
+    def visitTyHad(self, ctx: TyHad):
         return super().visitTyHad(ctx)
 
-    def visitEn(self, ctx: Programmer.TyEn):
+    def visitEn(self, ctx: TyEn):
         super().visitEn(ctx)
 
-    def visitQSpec(self, ctx: Programmer.QXQSpec):
+    def visitQSpec(self, ctx: QXQSpec):
         loc,qty,num = subLocus(ctx.locus(), self.outvarnums if self.t_ensures else self.varnums)
         self.qvars = makeVars(ctx.locus(), ctx.qty(), num)
         self.locus = ctx.locus()
         return ctx.state().accept(self)
 
 
-    def visitAA(self, ctx: Programmer.TyAA):
+    def visitAA(self, ctx: TyAA):
         return super().visitAA(ctx)
 
-    def visitSKet(self, ctx: Programmer.QXSKet):
+    def visitSKet(self, ctx: QXSKet):
         return ctx.vector().accept(self)
 
-    def visitVKet(self, ctx: Programmer.QXVKet):
+    def visitVKet(self, ctx: QXVKet):
         return ctx.vector().accept(self)
 
-    def visitTensor(self, ctx: Programmer.QXTensor):
+    def visitTensor(self, ctx: QXTensor):
         if ctx.ID() is None:
             x = DXBind("tmp", SType("nat"), self.counter)
             self.counter += 1
@@ -780,7 +727,7 @@ class ProgramTransfer(ProgramVisitor):
         return tmp
 
 
-    def visitSum(self, ctx: Programmer.QXSum):
+    def visitSum(self, ctx: QXSum):
         tmp = []
         vars = [x for x in self.qvars if x.ID() != 'amp']
         for i in range(len(vars)):
@@ -803,58 +750,58 @@ class ProgramTransfer(ProgramVisitor):
             eq = DXAll(x, DXLogic("==>", arange, eq))
         return ([eq]+tmp)
 
-    def visitLogic(self, ctx: Programmer.QXLogic):
+    def visitLogic(self, ctx: QXLogic):
         left = ctx.left().accept(self)
         right = ctx.right().accept(self)
         return DXLogic(ctx.op(), left, right)
 
 
-    def visitBool(self, ctx: Programmer.QXComp):
+    def visitBool(self, ctx: QXComp):
         left = ctx.left().accept(self)
         right = ctx.right().accept(self)
         return DXComp(ctx.op(), left, right)
 
 
-    def visitQIndex(self, ctx: Programmer.QXQIndex):
+    def visitQIndex(self, ctx: QXQIndex):
         return (None, DXIndex(DXBind(ctx.ID()),ctx.index().accept(self)))
 
 
-    def visitCon(self, ctx: Programmer.QXCon):
+    def visitCon(self, ctx: QXCon):
         return super().visitCon(ctx)
 
 
-    def visitQComp(self, ctx: Programmer.QXQComp):
+    def visitQComp(self, ctx: QXQComp):
         return (DXComp(ctx.op(), ctx.left().accept(self), ctx.right().accept(self)),
                 DXIndex(DXBind(ctx.index().ID()),ctx.index().accept(self)))
 
-    def visitQNot(self, ctx: Programmer.QXQNot):
+    def visitQNot(self, ctx: QXQNot):
         pred, index = ctx.next().accept(self)
         return (DXNot(pred), index)
 
-    def visitAll(self, ctx: Programmer.QXAll):
+    def visitAll(self, ctx: QXAll):
         x = ctx.bind().accept(self)
         p = ctx.next().accept(self)
         return DXAll(x, p)
 
-    def visitBin(self, ctx: Programmer.QXBin):
+    def visitBin(self, ctx: QXBin):
         return DXBin(ctx.op(), ctx.left().accept(self), ctx.right().accept(self))
 
-    def visitIfExp(self, ctx: Programmer.QXIfExp):
+    def visitIfExp(self, ctx: QXIfExp):
         return DXIfExp(ctx.bexp().accept(self), ctx.left().accept(self), ctx.right().accept(self))
 
-    def visitUni(self, ctx: Programmer.QXUni):
+    def visitUni(self, ctx: QXUni):
         return DXUni(ctx.op(), ctx.next().accept(self))
 
-    def visitSingle(self, ctx: Programmer.QXSingle):
+    def visitSingle(self, ctx: QXSingle):
         return super().visitSingle(ctx)
 
-    def visitOracle(self, ctx: Programmer.QXOracle):
+    def visitOracle(self, ctx: QXOracle):
         super().visitOracle(ctx)
 
-    def visitNum(self, ctx: Programmer.QXNum):
+    def visitNum(self, ctx: QXNum):
         return DXNum(ctx.num())
 
-    def visitHad(self, ctx: Programmer.QXHad):
+    def visitHad(self, ctx: QXHad):
         # ensure omega is in our list of library functions
         self.libFuns.add('omega')
         if ctx.state() == "+":
@@ -862,7 +809,7 @@ class ProgramTransfer(ProgramVisitor):
         else:
             return DXCall("omega", [DXNum(1), DXNum(2)])
 
-    def visitQRange(self, ctx: Programmer.QXQRange):
+    def visitQRange(self, ctx: QXQRange):
         return super().visitQRange(ctx)
     
     def visitVarState(self, ctx):

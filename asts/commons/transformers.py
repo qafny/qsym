@@ -3,7 +3,7 @@ from asts.dafny.helpers import genType, updateInd
 from asts.qafny.helpers import compareLocus, subLocus, locateAExp, subLocusGen
 from asts.qafny.bindings import QafnyBindingChecker
 from asts.qafny.nodes import *
-from asts.qafny.program import QafnyProgramVisitor
+from asts.qafny.program import QafnyProgramGenerator
 from asts.qafny.loci import QafnyLocusChecker
 from asts.dafny.nodes import *
 from asts.dafny.substitutions import VariableIDSubstitutionDafnyProgramGenerator
@@ -12,7 +12,7 @@ from asts.qafny.types import QafnyTypeChecker
 
 # In the transfer below. transferring a stmt/exp results in a list of resulting stmts in Dafny
 # but transferring logic specification results in one specification
-class QafnyToDafnyTransformer(QafnyProgramVisitor):
+class QafnyToDafnyTransformer(QafnyProgramGenerator):
 
     def __init__(self, kenv: dict, tenv: dict):
         # need st --> state we are deling with

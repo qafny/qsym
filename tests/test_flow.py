@@ -57,7 +57,7 @@ for filename in DEFAULT_FILENAMES:
         else:
             print(f"{os.path.basename(filename)}: [Kind Checker] PASS")
             kind_env = kind_checker.get_kenv()
-            rich.print(f"[cyan]kind_env[/]: {kind_env}")
+            rich.print(f"{os.path.basename(filename)}: [cyan]kind_env[/]: {kind_env}")
 
     except Exception as e:
         print(f"{os.path.basename(filename)}: [Kind Checker] FAIL")
@@ -90,6 +90,8 @@ for filename in DEFAULT_FILENAMES:
         else:
             print(f"{os.path.basename(filename)}: [Type Checker] PASS")
             type_env = type_checker.get_tenv()
+
+            rich.print(f"{os.path.basename(filename)}: [cyan]type_env[/]: {type_env}")
 
     except Exception as e:
         print(f"{os.path.basename(filename)}: [Type Checker] FAIL")

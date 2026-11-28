@@ -1,6 +1,5 @@
 from asts.qafny.base import QafnyAbstractProgramVisitor
 from asts.qafny.decorators import qafny
-from asts.qafny.helpers import isAntlrNode, coerceStr
 from parsers.qafny import utils
 from typing import (
     Optional,
@@ -2252,3 +2251,11 @@ class QXCU(QXExp):
 
     def __str__(self):
         return f"QXCU(id={self._id}, control={self._v}, prog={self._prog})"
+
+
+def isAntlrNode(obj):
+    return isinstance(obj, antlr4.tree.Tree.TerminalNodeImpl)
+
+
+def coerceStr(obj):
+    return obj.getText() if isAntlrNode(obj) else str(obj)

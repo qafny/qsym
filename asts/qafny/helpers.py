@@ -1,15 +1,6 @@
-import antlr4
 from asts.dafny.nodes import DXAExp
 from asts.qafny.nodes import *
 from asts.qafny.nodes import QXQRange, QXQTy
-
-
-def isAntlrNode(obj):
-    return isinstance(obj, antlr4.tree.Tree.TerminalNodeImpl)
-
-
-def coerceStr(obj):
-    return obj.getText() if isAntlrNode(obj) else str(obj)
 
 
 def compareAExp(a1: QXAExp, a2: QXAExp):
